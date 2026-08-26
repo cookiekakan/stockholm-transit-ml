@@ -42,7 +42,7 @@ Currently working on:
 Clone the repository:
 
 ```bash
-git clone https://github.com/cookiekakan/stockholm-transit-ml.git
+git clone https://github.com/ithogskolan-aim25/team1.git
 cd stockholm-transit-ml
 
 # Install dependencies:
