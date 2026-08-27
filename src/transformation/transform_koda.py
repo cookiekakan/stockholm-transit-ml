@@ -1,7 +1,10 @@
+from datetime import datetime, timedelta
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 import pandas as pd
 from google.transit import gtfs_realtime_pb2
+
 
 
 DATE = "2026-08-20"
@@ -17,6 +20,25 @@ PB_DIR = Path(
 )
 
 OUTPUT_DIR = Path("data/silver/koda")
+
+def parse_gtfs_datetime(service_date, gtfs_time):
+    hours, minutes, seconds = map(
+        int,
+        gtfs_time.split(":"),
+    )
+
+    base_date = datetime.strptime(
+        service_date,
+        "%Y-%m-%d",
+    ).replace(
+        tzinfo=ZoneInfo("Europe/Stockholm")
+    )
+
+    return base_date + timedelta(
+        hours=hours,
+        minutes=minutes,
+        seconds=seconds,
+    )
 
 
 def find_gtfs_dir():
@@ -93,11 +115,28 @@ def get_line_19_data(stops, routes, trips, stop_times):
         )
     ]
 
+    schedule = line_19_ragsved[
+    [
+        "trip_id",
+        "stop_id",
+        "departure_time",
+    ]
+    ].copy()
+
+    schedule["scheduled_departure"] = (
+        schedule["departure_time"].apply(
+            lambda value: parse_gtfs_datetime(
+                DATE,
+                value,
+            )
+        )
+    )
+
     metro_ragsved_stop_ids = set(
         line_19_ragsved["stop_id"]
     )
 
-    return line_19_trip_ids, metro_ragsved_stop_ids
+    return line_19_trip_ids, metro_ragsved_stop_ids, schedule
 
 
 def transform_realtime(
@@ -169,6 +208,22 @@ def transform_realtime(
         utc=True,
     )
 
+    rows_before = len(df)
+
+    df = df.drop_duplicates(
+        subset=[
+            "trip_id",
+            "stop_id",
+            "timestamp",
+        ],
+        keep="first",
+    )
+
+    print(
+        f"Removed duplicate observations: "
+        f"{rows_before - len(df)}"
+    )
+
     df = df.sort_values(
         ["trip_id", "timestamp"]
     )
@@ -186,7 +241,7 @@ def main():
         gtfs_dir
     )
 
-    line_19_trip_ids, ragsved_stop_ids = (
+    line_19_trip_ids, ragsved_stop_ids, schedule = (
         get_line_19_data(
             stops,
             routes,
@@ -205,9 +260,29 @@ def main():
         ragsved_stop_ids,
     )
 
+    df = df.merge(
+        schedule[
+            [
+                "trip_id",
+                "stop_id",
+                "scheduled_departure",
+            ]
+        ],
+        on=["trip_id", "stop_id"],
+        how="left",
+    )
+
+    df["minutes_to_departure"] = (
+        (
+            df["scheduled_departure"]
+            - df["timestamp"]
+        ).dt.total_seconds()
+        / 60
+    )    
+
     print(f"Rows: {len(df)}")
     print(f"Unique trips: {df['trip_id'].nunique()}")
-    print(df["delay"].describe())
+    print(df["delay"].describe())  
 
     OUTPUT_DIR.mkdir(
         parents=True,
