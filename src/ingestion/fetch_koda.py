@@ -2,6 +2,8 @@ import os, time, argparse, requests
 from pathlib import Path
 from dotenv import load_dotenv
 
+MAX_RETRIES = 5
+RETRY_WAIT_SECONDS = 30
 
 load_dotenv()
 
@@ -53,25 +55,55 @@ def main():
         "key": API_KEY,
     }
 
+    attempt = 0
+
     while True:
         print(f"Requesting KoDa archive for {date} hour {hour:02d}...")
 
-        response = requests.get(
-            BASE_URL,
-            params=params,
-            stream=True,
-            timeout=60,
-        )
+        try:
+            response = requests.get(
+                BASE_URL,
+                params=params,
+                stream=True,
+                timeout=(10, 180),
+            )
+
+        except (
+            requests.exceptions.Timeout,
+            requests.exceptions.ConnectionError,
+        ) as error:
+            attempt += 1
+
+            if attempt >= MAX_RETRIES:
+                print(
+                    f"Request failed after "
+                    f"{MAX_RETRIES} attempts."
+                )
+                raise
+
+            print(f"Temporary network error: {error}")
+            print(
+                f"Retrying in "
+                f"{RETRY_WAIT_SECONDS} seconds..."
+            )
+
+            time.sleep(RETRY_WAIT_SECONDS)
+            continue
 
         if response.status_code == 202:
-            print("Archive is being prepared. Waiting 30 seconds...")
+            print(
+                "Archive is being prepared. "
+                "Waiting 30 seconds..."
+            )
             time.sleep(30)
             continue
 
         response.raise_for_status()
 
         with output_file.open("wb") as file:
-            for chunk in response.iter_content(chunk_size=1024 * 1024):
+            for chunk in response.iter_content(
+                chunk_size=1024 * 1024
+            ):
                 if chunk:
                     file.write(chunk)
 

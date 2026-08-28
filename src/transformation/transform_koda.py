@@ -7,6 +7,9 @@ import pandas as pd
 from google.transit import gtfs_realtime_pb2
 
 
+OUTPUT_DIR = Path("data/silver/koda")
+
+
 def parse_args():
     parser = argparse.ArgumentParser()
 
@@ -25,8 +28,6 @@ def parse_args():
 
     return parser.parse_args()
 
-
-OUTPUT_DIR = Path("data/silver/koda")
 
 def parse_gtfs_datetime(service_date, gtfs_time):
     hours, minutes, seconds = map(
@@ -206,8 +207,18 @@ def transform_realtime(
     df = pd.DataFrame(records)
 
     if df.empty:
-        raise ValueError(
-            "No Line 19 updates found for Rågsved"
+        print(
+            "No Line 19 updates found for Rågsved "
+            "during this hour."
+        )
+
+        return pd.DataFrame(
+            columns=[
+                "trip_id",
+                "stop_id",
+                "timestamp",
+                "delay",
+            ]
         )
 
     df["timestamp"] = pd.to_datetime(
@@ -299,6 +310,46 @@ def main():
         ragsved_stop_ids,
         pb_dir
     )
+
+    if df.empty:
+        OUTPUT_DIR.mkdir(
+            parents=True,
+            exist_ok=True,
+        )
+
+        output_file = (
+            OUTPUT_DIR
+            / f"ragsved_line19_{date}_{hour:02d}.parquet"
+        )
+
+        empty_df = pd.DataFrame(
+            {
+                "trip_id": pd.Series(dtype="object"),
+                "stop_id": pd.Series(dtype="object"),
+                "timestamp": pd.Series(
+                    dtype="datetime64[ns, UTC]"
+                ),
+                "delay": pd.Series(dtype="float64"),
+                "scheduled_departure": pd.Series(
+                    dtype="datetime64[ns, Europe/Stockholm]"
+                ),
+                "minutes_to_departure": pd.Series(
+                    dtype="float64"
+                ),
+            }
+        )
+
+        empty_df.to_parquet(
+            output_file,
+            index=False,
+        )
+
+        print(
+            f"No relevant observations. "
+            f"Saved empty Silver partition: {output_file}"
+        )
+
+        return
 
     df = df.merge(
         schedule[

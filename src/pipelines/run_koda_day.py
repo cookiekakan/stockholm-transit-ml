@@ -18,6 +18,10 @@ TRAINING_SCRIPT = (
 )
 
 
+MAX_RETRIES = 5
+RETRY_WAIT_SECONDS = 30
+
+
 def valid_date(value):
     try:
         datetime.strptime(value, "%Y-%m-%d")
