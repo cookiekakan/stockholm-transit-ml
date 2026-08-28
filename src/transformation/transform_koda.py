@@ -1,3 +1,4 @@
+import argparse
 from datetime import datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -6,18 +7,24 @@ import pandas as pd
 from google.transit import gtfs_realtime_pb2
 
 
+def parse_args():
+    parser = argparse.ArgumentParser()
 
-DATE = "2026-08-20"
-HOUR = "08"
+    parser.add_argument(
+        "--date",
+        required=True,
+        help="Date in YYYY-MM-DD format",
+    )
 
-STATIC_ROOT = Path(
-    f"data/raw/koda/static/unpacked/{DATE}"
-)
+    parser.add_argument(
+        "--hour",
+        type=int,
+        choices=range(24),
+        help="Hour from 0 to 23",
+    )
 
-PB_DIR = Path(
-    f"data/raw/koda/unpacked/{DATE}_{HOUR}/"
-    f"sl/TripUpdates/2026/08/20/{HOUR}"
-)
+    return parser.parse_args()
+
 
 OUTPUT_DIR = Path("data/silver/koda")
 
@@ -41,12 +48,12 @@ def parse_gtfs_datetime(service_date, gtfs_time):
     )
 
 
-def find_gtfs_dir():
-    stops_files = list(STATIC_ROOT.rglob("stops.txt"))
+def find_gtfs_dir(static_root):
+    stops_files = list(static_root.rglob("stops.txt"))
 
     if not stops_files:
         raise FileNotFoundError(
-            f"Could not find stops.txt under {STATIC_ROOT}"
+            f"Could not find stops.txt under {static_root}"
         )
 
     return stops_files[0].parent
@@ -82,7 +89,7 @@ def load_static_data(gtfs_dir):
     return stops, routes, trips, stop_times
 
 
-def get_line_19_data(stops, routes, trips, stop_times):
+def get_line_19_data(stops, routes, trips, stop_times, service_date):
     ragsved = stops[
         stops["stop_name"].str.contains(
             "Rågsved",
@@ -116,17 +123,17 @@ def get_line_19_data(stops, routes, trips, stop_times):
     ]
 
     schedule = line_19_ragsved[
-    [
-        "trip_id",
-        "stop_id",
-        "departure_time",
-    ]
+        [
+            "trip_id",
+            "stop_id",
+            "departure_time",
+        ]
     ].copy()
 
     schedule["scheduled_departure"] = (
         schedule["departure_time"].apply(
             lambda value: parse_gtfs_datetime(
-                DATE,
+                service_date,
                 value,
             )
         )
@@ -142,12 +149,13 @@ def get_line_19_data(stops, routes, trips, stop_times):
 def transform_realtime(
     line_19_trip_ids,
     ragsved_stop_ids,
+    pb_dir
 ):
-    pb_files = sorted(PB_DIR.glob("*.pb"))
+    pb_files = sorted(pb_dir.glob("*.pb"))
 
     if not pb_files:
         raise FileNotFoundError(
-            f"No protobuf files found in {PB_DIR}"
+            f"No protobuf files found in {pb_dir}"
         )
 
     records = []
@@ -210,6 +218,20 @@ def transform_realtime(
 
     rows_before = len(df)
 
+    conflicts = (
+        df.groupby(
+            ["trip_id", "stop_id", "timestamp"]
+        )["delay"]
+        .nunique(dropna=False)
+    )
+
+    conflicts = conflicts[conflicts > 1]
+
+    if not conflicts.empty:
+        raise ValueError(
+            f"Found {len(conflicts)} conflicting duplicate observations"
+        )
+
     df = df.drop_duplicates(
         subset=[
             "trip_id",
@@ -232,10 +254,26 @@ def transform_realtime(
 
 
 def main():
-    gtfs_dir = find_gtfs_dir()
+
+    args = parse_args()
+
+    date = args.date
+    hour = args.hour
+
+    static_root = Path(
+        f"data/raw/koda/static/unpacked/{date}"
+    )
+
+    pb_dir = Path(
+        f"data/raw/koda/unpacked/{date}_{hour:02d}/"
+        f"sl/TripUpdates/"
+        f"{date[:4]}/{date[5:7]}/{date[8:10]}/{hour:02d}"
+    )
+
+    gtfs_dir = find_gtfs_dir(static_root)
 
     print(f"Static GTFS: {gtfs_dir}")
-    print(f"Realtime GTFS: {PB_DIR}")
+    print(f"Realtime GTFS: {pb_dir}")
 
     stops, routes, trips, stop_times = load_static_data(
         gtfs_dir
@@ -247,6 +285,7 @@ def main():
             routes,
             trips,
             stop_times,
+            date
         )
     )
 
@@ -258,6 +297,7 @@ def main():
     df = transform_realtime(
         line_19_trip_ids,
         ragsved_stop_ids,
+        pb_dir
     )
 
     df = df.merge(
@@ -291,7 +331,7 @@ def main():
 
     output_file = (
         OUTPUT_DIR
-        / f"ragsved_line19_{DATE}_{HOUR}.parquet"
+        / f"ragsved_line19_{date}_{hour:02d}.parquet"
     )
 
     df.to_parquet(

@@ -6,8 +6,7 @@ dist/
 wheels/
 *.egg-info
 *.pyc
-data/raw/
-data/silver
+data
 # Virtual environments
 .venv
 .env

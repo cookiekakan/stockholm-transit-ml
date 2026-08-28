@@ -1,8 +1,5 @@
-import os
-import time
+import os, time, argparse, requests
 from pathlib import Path
-
-import requests
 from dotenv import load_dotenv
 
 
@@ -17,26 +14,47 @@ BASE_URL = (
 
 RAW_DIR = Path("data/raw/koda")
 
-DATE = "2026-08-20"
-HOUR = 8
+
+def parse_args():
+    parser = argparse.ArgumentParser()
+
+    parser.add_argument(
+        "--date",
+        required=True,
+        help="Date in YYYY-MM-DD format",
+    )
+
+    parser.add_argument(
+        "--hour",
+        type=int,
+        choices=range(24),
+        help="Hour from 0 to 23",
+    )
+
+    return parser.parse_args()
 
 
 def main():
     if not API_KEY:
         raise ValueError("TRAFIKLAB_KODA_API_KEY is missing, add to .env")
 
+    args = parse_args()
+
+    date = args.date
+    hour = args.hour    
+
     RAW_DIR.mkdir(parents=True, exist_ok=True)
 
-    output_file = RAW_DIR / f"sl_tripupdates_{DATE}_{HOUR:02d}.7z"
+    output_file = RAW_DIR / f"sl_tripupdates_{date}_{hour:02d}.7z"
 
     params = {
-        "date": DATE,
-        "hour": HOUR,
+        "date": date,
+        "hour": hour,
         "key": API_KEY,
     }
 
     while True:
-        print(f"Requesting KoDa archive for {DATE} hour {HOUR:02d}...")
+        print(f"Requesting KoDa archive for {date} hour {hour:02d}...")
 
         response = requests.get(
             BASE_URL,
