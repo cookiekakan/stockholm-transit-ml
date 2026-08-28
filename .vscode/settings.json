@@ -1,3 +1,16 @@
 {
-    "python.defaultInterpreterPath": "${workspaceFolder}/.venv/bin/python"
+    "python.defaultInterpreterPath": "${workspaceFolder}/.venv/bin/python",
+
+    "files.watcherExclude": {
+        "**/data/**": true,
+        "**/.venv/**": true
+    },
+
+    "python.analysis.exclude": [
+        "**/data/**",
+        "**/.venv/**"
+    ],
+
+    "python.analysis.indexing": false,
+    "python.analysis.diagnosticMode": "openFilesOnly"
 }
