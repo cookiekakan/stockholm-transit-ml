@@ -1,7 +1,5 @@
-import os
+import os, time, argparse, requests
 from pathlib import Path
-
-import requests
 from dotenv import load_dotenv
 
 
@@ -11,25 +9,40 @@ API_KEY = os.getenv("TRAFIKLAB_KODA_API_KEY")
 
 BASE_URL = "https://api.koda.trafiklab.se/KoDa/api/v2/gtfs-static/sl"
 
-DATE = "2026-08-20"
-
 RAW_DIR = Path("data/raw/koda/static")
 
 
+def parse_args():
+    parser = argparse.ArgumentParser()
+
+    parser.add_argument(
+        "--date",
+        required=True,
+        help="Date in YYYY-MM-DD format",
+    )
+
+    return parser.parse_args()
+
+
+
 def main():
+
+    args = parse_args()
+    date = args.date
+
     if not API_KEY:
         raise ValueError("TRAFIKLAB_KODA_API_KEY is missing")
 
     RAW_DIR.mkdir(parents=True, exist_ok=True)
 
-    output_file = RAW_DIR / f"sl_static_{DATE}.zip"
+    output_file = RAW_DIR / f"sl_static_{date}.zip"
 
     params = {
-        "date": DATE,
+        "date": date,
         "key": API_KEY,
     }
 
-    print(f"Downloading SL static GTFS for {DATE}...")
+    print(f"Downloading SL static GTFS for {date}...")
 
     response = requests.get(
         BASE_URL,

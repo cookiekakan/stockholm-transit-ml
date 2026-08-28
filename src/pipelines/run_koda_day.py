@@ -1,9 +1,13 @@
-import argparse, subprocess, sys, shutil
+import argparse, subprocess, sys, shutil, zipfile
 from datetime import datetime
 from pathlib import Path
 
-
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
+
+FETCH_STATIC_SCRIPT = (
+    PROJECT_ROOT
+    / "src/ingestion/fetch_koda_static.py"
+)
 
 FETCH_SCRIPT = PROJECT_ROOT / "src/ingestion/fetch_koda.py"
 EXTRACT_SCRIPT = PROJECT_ROOT / "src/ingestion/extract_koda.py"
@@ -52,6 +56,80 @@ def parse_args():
     )
 
     return parser.parse_args()
+
+
+def ensure_static_gtfs(date):
+    static_root = (
+        PROJECT_ROOT
+        / "data/raw/koda/static"
+    )
+
+    archive_file = (
+        static_root
+        / f"sl_static_{date}.zip"
+    )
+
+    unpacked_dir = (
+        static_root
+        / "unpacked"
+        / date
+    )
+
+    stops_files = list(
+        unpacked_dir.rglob("stops.txt")
+    )
+
+    if stops_files:
+        print(
+            f"Static GTFS already exists for {date}"
+        )
+        return
+
+    print(
+        f"Static GTFS missing for {date}"
+    )
+
+    if not archive_file.exists():
+        print("Fetching Static GTFS...")
+
+        run_script(
+            FETCH_STATIC_SCRIPT,
+            date,
+        )
+    else:
+        print(
+            f"Static archive already exists: "
+            f"{archive_file.name}"
+        )
+
+    unpacked_dir.mkdir(
+        parents=True,
+        exist_ok=True,
+    )
+
+    print("Extracting Static GTFS...")
+
+    with zipfile.ZipFile(
+        archive_file,
+        "r",
+    ) as zip_file:
+        zip_file.extractall(
+            unpacked_dir
+        )
+
+    stops_files = list(
+        unpacked_dir.rglob("stops.txt")
+    )
+
+    if not stops_files:
+        raise FileNotFoundError(
+            "Static GTFS extraction finished, "
+            "but stops.txt could not be found"
+        )
+
+    print(
+        f"Static GTFS ready for {date}"
+    )
 
 
 def run_script(script, date, hour=None):
@@ -106,16 +184,7 @@ def main():
             "--start-hour must be before or equal to --end-hour"
         )
 
-    static_dir = (
-        PROJECT_ROOT
-        / "data/raw/koda/static/unpacked"
-        / date
-    )
-
-    if not static_dir.exists():
-        raise FileNotFoundError(
-            f"Static GTFS data not found: {static_dir}"
-        )
+    ensure_static_gtfs(date)
 
     for hour in range(start_hour, end_hour + 1):
         silver_file = (
