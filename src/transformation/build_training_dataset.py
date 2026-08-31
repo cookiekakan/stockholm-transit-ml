@@ -8,6 +8,7 @@ SILVER_DIR = Path("data/silver/koda")
 OUTPUT_DIR = Path("data/gold/training")
 
 PREDICTION_MINUTES = 5
+PREDICTION_TOLERANCE_MINUTES = 0.5
 
 def parse_args():
     parser = argparse.ArgumentParser()
@@ -109,9 +110,25 @@ def find_eligible_trips(df):
 
 
 def build_prediction_rows(df, eligible_ids):
+    lower_bound = (
+        PREDICTION_MINUTES
+        - PREDICTION_TOLERANCE_MINUTES
+    )
+
+    upper_bound = (
+        PREDICTION_MINUTES
+        + PREDICTION_TOLERANCE_MINUTES
+    )
+
     prediction_candidates = df[
         (df["trip_id"].isin(eligible_ids))
-        & (df["minutes_to_departure"] > 0)
+        & (
+            df["minutes_to_departure"].between(
+                lower_bound,
+                upper_bound,
+                inclusive="both",
+            )
+        )
     ].copy()
 
     prediction_candidates["distance_from_prediction_time"] = (
@@ -125,6 +142,13 @@ def build_prediction_rows(df, eligible_ids):
         .groupby("trip_id")
         .first()
         .reset_index()
+    )
+
+    dropped = len(eligible_ids) - len(prediction_rows)
+
+    print(
+        f"Eligible trips without observation "
+        f"within prediction window: {dropped}"
     )
 
     return prediction_rows
