@@ -1,5 +1,4 @@
-import argparse
-import subprocess
+import argparse, subprocess, py7zr
 from pathlib import Path
 
 
@@ -52,16 +51,13 @@ def main():
         exist_ok=True,
     )
 
-    subprocess.run(
-        [
-            "7z",
-            "x",
-            str(archive),
-            f"-o{output_dir}",
-            "-y",
-        ],
-        check=True,
-    )
+    with py7zr.SevenZipFile(
+        archive,
+        mode="r",
+    ) as archive_file:
+        archive_file.extractall(
+            path=output_dir
+        )
 
     print(f"Extracted: {archive}")
     print(f"Output: {output_dir}")
