@@ -4,7 +4,7 @@ Stockholm Transit ML is a Data Engineering/MLOps project that builds an end-to-e
 
 The project uses **Trafiklab** as its data source and starts with metro traffic at **Rågsved**, using line 19 as the first test case.
 
-The main focus is not to build the most advanced model, but to build the infrastructure around it: data ingestion, validation, feature pipelines, retraining, deployment, traceability, monitoring, and CI/CD.
+The main focus is not to build the most advanced model, but to build the infrastructure around it: data ingestion, validation, feature pipelines, model training, deployment, traceability, monitoring, and CI/CD.
 
 ---
 
@@ -12,7 +12,7 @@ The main focus is not to build the most advanced model, but to build the infrast
 
 The goal is to predict **delay in seconds for an upcoming metro departure at a selected station**.
 
-The first version uses Rågsved as the test station. A prediction is made approximately five minutes before the scheduled departure and can later be compared with the actual observed delay.
+The first version uses Rågsved and line 19. A prediction is made approximately five minutes before the scheduled departure and is later compared with the actual observed delay.
 
 This is a **regression problem**.
 
@@ -24,203 +24,177 @@ This is a **regression problem**.
 
 **Trafiklab Realtime API**
 
-Used for continuous collection of current departures and delays.
-
-Data is fetched through an HTTP API and stored as timestamped snapshots.
+Used for current departures and delays. The live pipeline will later provide features to the deployed prediction service.
 
 ### Historical data
 
 **Trafiklab KoDa**
 
-KoDa contains historical GTFS Static and GTFS-Realtime data. The project uses historical **SL TripUpdates** together with GTFS Static data to build training data.
+KoDa provides historical GTFS Static and GTFS-Realtime data.
 
-Historical TripUpdates are downloaded as hourly archives. The archives are extracted, filtered to Rågsved and line 19, transformed into Silver Parquet files, and then combined when the Gold training dataset is built.
+The project uses:
 
-Historical and live data will be transformed into a shared tabular schema.
+- GTFS Static for routes, trips, stops, and scheduled departure times
+- GTFS-Realtime TripUpdates for historical delay observations
+
+Historical TripUpdates are processed as hourly partitions. Hourly Silver files are combined into daily Gold datasets, and daily Gold datasets can then be combined into a multi-day training corpus.
 
 ---
 
 ## High-level architecture
 
 ```text
-                Trafiklab KoDa
-                historical GTFS-RT
-                       |
-                       v
-                historical ingestion
-                       |
-                       v
-Trafiklab Realtime API
+Trafiklab KoDa
+historical GTFS / GTFS-RT
         |
         v
-    live ingestion
+historical ingestion
         |
         v
-   data validation
+hourly Silver
         |
         v
-   Bronze / Silver
+daily Gold
         |
         v
-    feature table
-        |
-        v
- Neon / Supabase Postgres
+multi-day training corpus
         |
         +----------------------+
         |                      |
-        v                      v
- training pipeline          FastAPI
+        v                      |
+training pipeline              |
         |                      |
-        v                      v
-    ML model              prediction
+        v                      |
+Hugging Face Hub               |
+                               |
+Trafiklab Realtime API         |
         |                      |
-        v                      v
- Hugging Face Hub         prediction log
-                               |
-                               v
-                         actual outcome
-                               |
-                               v
-                           monitoring
+        v                      |
+validation + features          |
+        |                      |
+        v                      |
+Neon / Supabase Postgres ------+
+        |
+        v
+FastAPI inference
+        |
+        v
+prediction log
+        |
+        v
+actual outcome
+        |
+        v
+monitoring
 ```
 
-Parquet is currently used as a practical Silver and Gold development format. The cloud-hosted Postgres database will become the central storage for features, predictions, and traceability in the course project.
+Parquet is currently used for local Silver and Gold development data. Cloud-hosted Postgres will become the central store for production features, predictions, and traceability.
 
 ---
 
 ## Required system components
 
-The project is built around six required components.
+The project is built around six main components.
 
 ### A. Feature pipeline
 
-- fetches fresh data from Trafiklab
-- validates missing values, duplicates, and unreasonable values
-- transforms raw data into features
-- writes features to Postgres
-- runs on a schedule
-- runs in a container
+- fetch fresh Trafiklab data
+- validate missing values, duplicates, and unreasonable values
+- transform data into model features
+- write features to Postgres
+- run on a schedule
+- run in a container
 
 ### B. Training pipeline
 
-- reads features from Postgres
-- retrains the model
-- evaluates the model
-- registers a new model version in Hugging Face Hub
-- produces at least two registered model versions during the project
+- read features from Postgres
+- retrain and evaluate the model
+- register model versions and metrics in Hugging Face Hub
 
 ### C. Inference service
 
-A FastAPI service with at least:
+A containerized FastAPI service with at least:
 
 ```text
 /predict
 /health
 ```
 
-The service must:
-
-- run in a container
-- load a versioned model from Hugging Face Hub
-- fetch current features
-- return a prediction
-- be available through a public HTTPS endpoint
-
-Planned deployment is **Render**, unless another solution is agreed with the teacher.
+The service will load a versioned model, read current features, return a prediction, and run behind a public HTTPS endpoint.
 
 ### D. Traceability
 
-Each prediction must be traceable to:
+Each production prediction must be traceable to:
 
-- data and timestamp
-- git commit
-- model version
+- input data and feature timestamp
 - prediction timestamp
+- git commit / container version
+- model version
 
-Predictions will therefore be logged in Postgres.
+Predictions will be logged in Postgres.
 
 ### E. Monitoring
 
-When the actual outcome for a prediction becomes available, the system must:
-
-- compare prediction and actual outcome
-- calculate an error metric over time
-- visualize model quality
-- define a threshold for model degradation
-- include at least one automatic data quality check
+The system will compare predictions with the actual observed outcome, calculate error metrics over time, visualize model quality, define degradation thresholds, and include automated data-quality checks.
 
 ### F. CI/CD and code review
 
-GitHub Actions will:
+GitHub Actions will run tests and linting on Pull Requests and build versioned container images from `main`.
 
-- run tests and linting on Pull Requests
-- build the container image when changes are merged to `main`
-- tag the container image with the git commit
-
-All code merged into `main` goes through a Pull Request and review.
+Changes to `main` are made through reviewed Pull Requests.
 
 ---
 
 ## Current status
 
-Already working:
+Working historical data pipeline:
 
-- WSL2 / Ubuntu development environment
-- Git and shared GitHub repository
-- Python environment with `uv`
-- Docker Desktop with WSL2 integration
-- Trafiklab Realtime API access
-- realtime ingestion for Rågsved
-- metro filtering
-- timestamped Bronze/raw JSON snapshots
-- ingestion metadata
-- logging and basic error handling
-- separate one-shot realtime fetch and collector
-- Bronze -> Silver realtime transformation
-- Silver data written to Parquet
-- Trafiklab KoDa historical data access
-- KoDa GTFS Static download and parsing
-- KoDa TripUpdates download by date and hour
-- automatic extraction of KoDa `.7z` archives
+- Trafiklab KoDa GTFS Static and TripUpdates ingestion
+- automatic Static GTFS bootstrap when a date is missing
+- hourly KoDa downloads with retry handling
+- cross-platform `.7z` extraction through Python dependencies
 - GTFS-Realtime protobuf parsing
-- automatic mapping of Rågsved and line 19 through GTFS Static data
+- automatic mapping of Rågsved and line 19 through GTFS Static
 - duplicate and conflicting-observation checks
-- hourly historical Silver Parquet files
-- multi-hour Gold training dataset generation
-- prediction observation selection around five minutes before scheduled departure
-- target generation from the final observed delay after scheduled departure
-- `run_koda_day.py` orchestration for fetch -> extract -> transform -> Gold
-- restart-safe skipping of already completed Silver partitions
+- empty traffic hours handled as valid empty Silver partitions
+- hourly Silver Parquet output
 - automatic cleanup of extracted protobuf files after successful transformation
+- restart-safe daily orchestration
+- daily Gold training datasets
+- multi-day Gold training corpus generation
+- explicit `service_date` for multi-day data
+- prediction observations constrained to approximately five minutes before departure
+- target based on the final observed delay after scheduled departure
+
+A seven-day historical training corpus has been successfully created with approximately 1,600 eligible trips.
+
+Also working:
+
+- Trafiklab Realtime API access
+- initial realtime ingestion and Bronze/Silver transformation
+- shared GitHub workflow with feature branches, Pull Requests, and code review
+- Python environment managed with `uv`
 
 ---
 
-## Near-term plan
-
-Current priority order:
+## Current priority
 
 ```text
-1. Collect a full day of KoDa historical data
-2. Expand historical coverage to multiple days
-3. Train a simple loadable baseline model
-4. Create Postgres in Neon or Supabase
-5. Build the feature pipeline -> Postgres
-6. Containerize and schedule the feature pipeline
-7. Build the training pipeline -> Hugging Face Hub
-8. Build FastAPI inference -> Render
-9. Add prediction logging and full traceability
-10. Add monitoring and actual-outcome comparison
-11. Add CI/CD and automated tests
+1. Train and evaluate the first baseline model
+2. Create Neon or Supabase Postgres
+3. Define the shared live/historical feature schema
+4. Build feature pipeline -> Postgres
+5. Containerize and schedule the feature pipeline
+6. Build training pipeline -> Hugging Face Hub
+7. Build FastAPI inference -> Render
+8. Add prediction logging and full traceability
+9. Add actual-outcome monitoring
+10. Complete CI/CD, tests, and automated data-quality checks
 ```
-
-An important project milestone is to have **historical data and a loadable baseline model by September 4, 2026**.
 
 ---
 
 ## Project structure
-
-Current structure is approximately:
 
 ```text
 stockholm-transit-ml/
@@ -231,6 +205,7 @@ stockholm-transit-ml/
 │   │   └── koda/
 │   └── gold/
 │       └── training/
+│           └── datasets/
 ├── docs/
 ├── notebooks/
 ├── src/
@@ -241,11 +216,13 @@ stockholm-transit-ml/
 │   │   ├── fetch_koda_static.py
 │   │   └── extract_koda.py
 │   ├── pipelines/
-│   │   └── run_koda_day.py
+│   │   ├── run_koda_day.py
+│   │   └── run_koda_range.py
 │   ├── transformation/
 │   │   ├── transform_realtime.py
 │   │   ├── transform_koda.py
-│   │   └── build_training_dataset.py
+│   │   ├── build_training_dataset.py
+│   │   └── build_training_corpus.py
 │   └── stockholm_transit_ml/
 ├── tests/
 ├── .env.example
@@ -255,7 +232,7 @@ stockholm-transit-ml/
 └── README.md
 ```
 
-The complete `data/` directory is ignored by Git. Raw archives, extracted protobuf files, Silver Parquet files, Gold datasets, virtual environments, and real API keys must not be committed to the repository.
+The complete `data/` directory is ignored by Git. Generated datasets, raw archives, extracted protobuf files, virtual environments, and real API keys must not be committed.
 
 ---
 
@@ -274,7 +251,7 @@ Install the project dependencies:
 uv sync
 ```
 
-`uv sync` creates or updates the project `.venv` based on `pyproject.toml` and `uv.lock`.
+`uv sync` creates or updates the project `.venv` from `pyproject.toml` and `uv.lock`.
 
 Create a local environment file:
 
@@ -282,9 +259,9 @@ Create a local environment file:
 cp .env.example .env
 ```
 
-Then add your own Trafiklab API keys to `.env`.
+Add your Trafiklab keys to `.env`.
 
-For KoDa, the project expects:
+KoDa expects:
 
 ```text
 TRAFIKLAB_KODA_API_KEY=your_key_here
@@ -294,93 +271,20 @@ Do not commit the real `.env` file.
 
 ---
 
-## Run ingestion
+## Historical KoDa pipeline
 
-### Realtime ingestion
+### Recommended: process one day
 
-Fetch one realtime snapshot:
-
-```bash
-uv run python src/ingestion/fetch_realtime.py
-```
-
-Run the collector:
-
-```bash
-uv run python src/ingestion/run_realtime_collector.py
-```
-
-Run the current Bronze -> Silver transformation:
-
-```bash
-uv run python src/transformation/transform_realtime.py
-```
-
-### Historical KoDa ingestion
-
-KoDa historical TripUpdates are processed as hourly partitions. Each hour follows this flow:
-
-```text
-fetch -> .7z archive -> extract -> protobuf -> transform -> Silver Parquet
-```
-
-Fetch one hour of historical TripUpdates:
-
-```bash
-uv run python src/ingestion/fetch_koda.py \
-  --date 2026-08-20 \
-  --hour 9
-```
-
-`--date` selects the service date and `--hour` selects one hour from `0` to `23`.
-
-Extract the downloaded archive:
-
-```bash
-uv run python src/ingestion/extract_koda.py \
-  --date 2026-08-20 \
-  --hour 9
-```
-
-Transform the extracted protobuf snapshots into an hourly Silver Parquet file:
-
-```bash
-uv run python src/transformation/transform_koda.py \
-  --date 2026-08-20 \
-  --hour 9
-```
-
-The transformation uses GTFS Static data for the same date to identify line 19 trips and the correct Rågsved platform stop IDs.
-
-Build the Gold training dataset from all available Silver files for one date:
-
-```bash
-uv run python src/transformation/build_training_dataset.py \
-  --date 2026-08-20
-```
-
-The Gold builder reads all matching hourly Silver partitions for the date, concatenates them, checks for conflicting duplicate observations, removes repeated observations across hour boundaries, and creates one training row per eligible trip.
-
-The current target definition is:
-
-```text
-Prediction observation: snapshot nearest five minutes before scheduled departure
-Target: final observed delay after scheduled departure
-Target time: first timestamp where that final delay value becomes known
-```
-
-### Run a KoDa day or hour range
-
-The recommended way to process historical data is through the pipeline runner:
+The normal entry point for one service date is:
 
 ```bash
 uv run python src/pipelines/run_koda_day.py \
-  --date 2026-08-20 \
-  --start-hour 0 \
-  --end-hour 23
+  --date 2026-08-20
 ```
 
-For a smaller test range:
+By default, the runner processes hours `0` through `23`.
+
+A smaller range can be selected for testing or recovery:
 
 ```bash
 uv run python src/pipelines/run_koda_day.py \
@@ -389,29 +293,167 @@ uv run python src/pipelines/run_koda_day.py \
   --end-hour 13
 ```
 
-The runner processes each hour sequentially:
+For each hour, the runner performs:
 
 ```text
-fetch
-  -> extract
-  -> transform
-  -> verify Silver output
-  -> remove extracted protobuf files
+ensure Static GTFS
+      |
+      v
+fetch TripUpdates
+      |
+      v
+extract .7z
+      |
+      v
+transform protobuf
+      |
+      v
+write hourly Silver
+      |
+      v
+verify output
+      |
+      v
+remove extracted protobuf files
 ```
 
-If a Silver file already exists for an hour, that hour is skipped. This makes the pipeline restart-safe and avoids downloading and transforming completed partitions again.
+If an hourly Silver file already exists, that hour is skipped. This makes the pipeline restart-safe.
 
-After the selected hour range is complete, the runner rebuilds the Gold training dataset from all available Silver files for that date.
+After the selected hours are processed, the daily Gold training dataset is rebuilt from all available Silver partitions for that date.
 
-GTFS Static data for the selected date must already be available before running the historical pipeline. It only needs to be downloaded once per service date/version and is reused across hourly transformations.
+### Process several days
+
+Use the range runner to process several complete service dates:
+
+```bash
+uv run python src/pipelines/run_koda_range.py \
+  --start-date 2026-08-18 \
+  --end-date 2026-08-24
+```
+
+`--start-date` and `--end-date` are inclusive.
+
+The range runner calls `run_koda_day.py` once for each date. After all requested days are available, it builds the combined multi-day training corpus.
+
+```text
+2026-08-18 -> daily Gold
+2026-08-19 -> daily Gold
+2026-08-20 -> daily Gold
+...
+2026-08-24 -> daily Gold
+                  |
+                  v
+          multi-day corpus
+```
+
+Because each day runner is restart-safe, the same range command can be rerun after an interruption without reprocessing completed hourly Silver partitions.
+
+### Build a multi-day corpus from existing Gold data
+
+If all daily Gold datasets already exist, the corpus can be rebuilt without rerunning ingestion:
+
+```bash
+uv run python src/transformation/build_training_corpus.py \
+  --start-date 2026-08-18 \
+  --end-date 2026-08-24
+```
+
+The output is stored under:
+
+```text
+data/gold/training/datasets/
+```
+
+The corpus builder validates that all requested daily Gold files exist, combines them, keeps `service_date`, checks cross-day training-row keys, sorts the data chronologically, and writes one Parquet training corpus.
+
+### Run individual KoDa stages
+
+The lower-level scripts can still be run manually for debugging.
+
+Fetch one hour:
+
+```bash
+uv run python src/ingestion/fetch_koda.py \
+  --date 2026-08-20 \
+  --hour 9
+```
+
+Extract one hour:
+
+```bash
+uv run python src/ingestion/extract_koda.py \
+  --date 2026-08-20 \
+  --hour 9
+```
+
+Transform one hour:
+
+```bash
+uv run python src/transformation/transform_koda.py \
+  --date 2026-08-20 \
+  --hour 9
+```
+
+Build one daily Gold dataset:
+
+```bash
+uv run python src/transformation/build_training_dataset.py \
+  --date 2026-08-20
+```
+
+---
+
+## Training row definition
+
+The current historical training row represents one eligible trip at Rågsved on line 19.
+
+```text
+Prediction time:
+observation nearest 5 minutes before scheduled departure,
+restricted to the configured prediction-time tolerance
+
+Target:
+final observed delay after scheduled departure
+
+Target time:
+first timestamp where the final observed delay value becomes known
+```
+
+The current prediction window is centered around five minutes before scheduled departure. Trips without a sufficiently close observation are excluded rather than trained with a substantially different prediction horizon.
+
+The multi-day dataset includes `service_date` so trips remain identifiable across different traffic days.
+
+---
+
+## Realtime ingestion
+
+Fetch one realtime snapshot:
+
+```bash
+uv run python src/ingestion/fetch_realtime.py
+```
+
+Run the realtime collector:
+
+```bash
+uv run python src/ingestion/run_realtime_collector.py
+```
+
+Run the current realtime Bronze-to-Silver transformation:
+
+```bash
+uv run python src/transformation/transform_realtime.py
+```
+
+The realtime pipeline will later be aligned with the historical feature schema and connected to Postgres.
 
 ---
 
 ## Notebook environment
 
-Jupyter and the project kernel are managed through the project's `uv` environment.
+Jupyter uses the project's `uv` environment.
 
-For example, start Jupyter Lab with:
+Start Jupyter Lab with:
 
 ```bash
 uv run jupyter lab
@@ -429,7 +471,7 @@ In VS Code, use the project interpreter:
 
 `main` should remain stable.
 
-New work is done on feature branches:
+Start new work from the latest `main`:
 
 ```bash
 git switch main
@@ -445,16 +487,9 @@ git commit -m "Describe change"
 git push -u origin feature/example
 ```
 
-Then create a Pull Request against `main`.
+Create a Pull Request against `main`.
 
-The GitHub Project board should reflect the real project status using:
-
-```text
-Backlog
-Todo
-In progress
-Done
-```
+At least one other team member should review the change before merge. A merged branch is considered finished; new work should normally start from a new branch based on updated `main`.
 
 ---
 
@@ -475,16 +510,16 @@ A ticket is complete when:
 
 ## Data governance
 
-The public transport data does not contain personal information.
+The project uses public transport data and does not intentionally process personal information.
 
 The project will document:
 
-- who owns the data
-- Trafiklab's current usage and licensing terms
-- whether the data may be stored and redistributed
-- how stored project data will be handled after the course ends
+- data ownership
+- Trafiklab usage and licensing terms
+- storage and redistribution rules
+- handling of stored project data after the course
 
-Large raw datasets will not be published in the Git repository.
+Large generated datasets are not published in the Git repository.
 
 ---
 
