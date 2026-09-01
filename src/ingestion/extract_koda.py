@@ -1,4 +1,4 @@
-import argparse, subprocess, py7zr
+import argparse, subprocess, py7zr, shutil
 from pathlib import Path
 
 
@@ -45,6 +45,17 @@ def main():
         raise FileNotFoundError(
             f"Archive not found: {archive}"
         )
+
+    if output_dir.exists():
+        print(
+            f"Removing old extracted data: {output_dir}"
+        )
+        shutil.rmtree(output_dir)
+
+    output_dir.mkdir(
+        parents=True,
+        exist_ok=True,
+    )
 
     output_dir.mkdir(
         parents=True,
