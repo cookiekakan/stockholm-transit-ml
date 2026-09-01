@@ -491,6 +491,90 @@ Create a Pull Request against `main`.
 
 At least one other team member should review the change before merge. A merged branch is considered finished; new work should normally start from a new branch based on updated `main`.
 
+## Training features and KoDa data quality
+
+The historical training dataset is built from Trafiklab KoDa GTFS Static and GTFS-Realtime TripUpdates data. Not every column in the Gold dataset is used directly as a model feature.
+
+### Current training columns
+
+| Column | Role | Description |
+|---|---|---|
+| `service_date` | Identifier / temporal metadata | The traffic service date for the trip. This is important when combining several days because `trip_id` should not be assumed to be globally unique across dates. |
+| `trip_id` | Identifier | GTFS identifier for the specific trip. Used to group observations belonging to the same journey. |
+| `stop_id` | Identifier / possible categorical feature | GTFS stop/platform ID at Rågsved. It can later be used to distinguish platform or direction. |
+| `prediction_time` | Metadata | Timestamp of the observation selected for prediction, approximately five minutes before scheduled departure. |
+| `scheduled_departure` | Temporal source | Scheduled departure time from GTFS Static. Time-based model features such as hour or weekday can be derived from this column. |
+| `minutes_to_departure` | Model feature | Number of minutes remaining until scheduled departure at prediction time. The current dataset only accepts observations close to five minutes before departure. |
+| `current_delay` | Model feature | Delay reported by Trafiklab at prediction time, in seconds. |
+| `target_time` | Target metadata | First timestamp where the final observed delay value becomes known. |
+| `final_delay` | Target | Final observed delay after scheduled departure, in seconds. This is the value the model should predict. |
+| `target_minutes_after_departure` | Target metadata | Number of minutes after scheduled departure before the final delay value became known. Used for validation and later monitoring, not as model input. |
+
+Additional model features can be derived from the existing timestamps, for example:
+
+```text
+scheduled_hour
+scheduled_minute
+weekday
+is_weekend
+```
+
+Columns that describe the outcome after prediction time, such as `final_delay`, `target_time`, and `target_minutes_after_departure`, must not be used as model inputs because that would introduce data leakage.
+
+### Prediction-time filtering
+
+The prediction scenario is defined as making a prediction approximately five minutes before scheduled departure.
+
+The pipeline therefore selects the observation nearest five minutes before departure, but only if it falls within the configured prediction-time tolerance. Trips without a sufficiently close observation are excluded from the training dataset.
+
+This filtering is based on the prediction scenario, not on the size of the delay. Large positive or negative delays are kept when they appear to be valid observations, because unusual delays are important examples for the model.
+
+### Duplicate handling in KoDa data
+
+Duplicate handling is currently implemented in the historical KoDa pipeline.
+
+Within each hourly KoDa transformation, observations are identified by:
+
+```text
+trip_id + stop_id + timestamp
+```
+
+Before removing duplicates, the pipeline checks whether the same key contains different delay values.
+
+If conflicting values are found for the same trip, stop, and timestamp, the pipeline raises a data-quality error instead of arbitrarily selecting one value.
+
+If repeated observations contain the same information, they are treated as duplicates and one copy is kept.
+
+The same duplicate check is also performed after multiple hourly Silver partitions are combined into a daily Gold dataset. This is necessary because the same realtime observation can appear around the boundary between two hourly KoDa archives.
+
+In simplified form:
+
+```text
+KoDa protobuf observations
+        |
+        v
+check conflicting duplicates
+        |
+        v
+remove repeated observations
+        |
+        v
+hourly Silver
+        |
+        v
+combine hourly partitions
+        |
+        v
+check/remove duplicates across hour boundaries
+        |
+        v
+daily Gold
+```
+
+These duplicate checks currently apply specifically to the KoDa historical pipeline. The realtime production pipeline will use corresponding validation rules when its feature schema is aligned with the historical pipeline.
+
+
+
 ---
 
 ## Definition of Done
