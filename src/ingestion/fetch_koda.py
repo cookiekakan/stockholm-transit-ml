@@ -1,9 +1,12 @@
-import os, time, argparse, requests
+import os, time, argparse, requests, sys
 from pathlib import Path
 from dotenv import load_dotenv
 
 MAX_RETRIES = 5
 RETRY_WAIT_SECONDS = 30
+
+PREPARATION_POLL_SECONDS = 30
+MAX_PREPARATION_WAIT_SECONDS = 15 * 60
 
 load_dotenv()
 
@@ -57,6 +60,8 @@ def main():
 
     attempt = 0
 
+    preparation_started = None
+
     while True:
         print(f"Requesting KoDa archive for {date} hour {hour:02d}...")
 
@@ -91,11 +96,23 @@ def main():
             continue
 
         if response.status_code == 202:
+            if preparation_started is None:
+                preparation_started = time.monotonic()
+
+            elapsed = time.monotonic() - preparation_started
+
+            if elapsed >= MAX_PREPARATION_WAIT_SECONDS:
+                raise TimeoutError(
+                    "KoDa archive was still being prepared after "
+                    f"{MAX_PREPARATION_WAIT_SECONDS // 60} minutes."
+                )
+
             print(
                 "Archive is being prepared. "
-                "Waiting 30 seconds..."
+                f"Waiting {PREPARATION_POLL_SECONDS} seconds..."
             )
-            time.sleep(30)
+
+            time.sleep(PREPARATION_POLL_SECONDS)
             continue
 
         response.raise_for_status()
@@ -112,4 +129,11 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except TimeoutError as exc:
+        print(
+            f"ERROR: {exc}",
+            file=sys.stderr,
+        )
+        sys.exit(2)
