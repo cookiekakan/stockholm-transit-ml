@@ -1,0 +1,15 @@
+name: koda ingest (manual test)
+on:
+  workflow_dispatch:
+jobs: 
+  ingest:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true
+      - run: uv run python -c "import os; print('DATABASE_URL set:', bool(os.environ.get('DATABASE_URL'))); print('TRAFIKLAB_KODA_API_KEY set:', bool(os.environ.get('TRAFIKLAB_KODA_API_KEY')))"
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          TRAFIKLAB_KODA_API_KEY: ${{ secrets.TRAFIKLAB_KODA_API_KEY }}
