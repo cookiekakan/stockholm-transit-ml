@@ -63,6 +63,7 @@ def parse_args():
 
 
 def ensure_static_gtfs(date):
+
     static_root = (
         PROJECT_ROOT
         / "data/raw/koda/static"
@@ -190,6 +191,8 @@ def main():
 
     ensure_static_gtfs(date)
 
+    unavailable_hours = []
+
     for hour in range(start_hour, end_hour + 1):
         silver_file = (
             PROJECT_ROOT
@@ -220,39 +223,58 @@ def main():
 
             continue
 
-        if not archive_file.exists():
+        try:
+            if not archive_file.exists():
+                run_script(
+                    FETCH_SCRIPT,
+                    date,
+                    hour,
+                )
+            else:
+                print(
+                    f"Archive already exists: {archive_file.name}"
+                )
+
             run_script(
-                FETCH_SCRIPT,
+                EXTRACT_SCRIPT,
                 date,
                 hour,
             )
-        else:
+
+            run_script(
+                TRANSFORM_SCRIPT,
+                date,
+                hour,
+            )
+
+            if not silver_file.exists():
+                raise FileNotFoundError(
+                    f"Transform finished but Silver file was not created: "
+                    f"{silver_file}"
+                )
+
+        except (
+            subprocess.CalledProcessError,
+            FileNotFoundError,
+        ) as exc:
+            print()
             print(
-                f"Archive already exists: {archive_file.name}"
+                f"WARNING: Could not process "
+                f"{date} hour {hour:02d}"
+            )
+            print(f"{type(exc).__name__}: {exc}")
+            print(
+                "Marking hour as unavailable "
+                "and continuing."
             )
 
-        run_script(
-            EXTRACT_SCRIPT,
-            date,
-            hour,
-        )
+            unavailable_hours.append(hour)
 
-        run_script(
-            TRANSFORM_SCRIPT,
-            date,
-            hour,
-        )
-
-        if not silver_file.exists():
-            raise FileNotFoundError(
-                f"Transform finished but Silver file was not created: "
-                f"{silver_file}"
+        finally:
+            cleanup_unpacked_hour(
+                date,
+                hour,
             )
-
-        cleanup_unpacked_hour(
-            date,
-            hour,
-        )
 
     print()
     print("=" * 60)
