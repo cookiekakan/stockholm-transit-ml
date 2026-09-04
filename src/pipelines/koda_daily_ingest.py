@@ -1,0 +1,40 @@
+from datetime import date, timedelta
+from pathlib import Path
+import subprocess, sys
+
+
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
+
+RANGE_SCRIPT = (
+    PROJECT_ROOT
+    / "src/pipelines/run_koda_range.py"
+)
+
+
+def main():
+    today = date.today()
+
+    start_date = today - timedelta(days=2)
+    end_date = today - timedelta(days=1)
+
+    command = [
+        sys.executable,
+        str(RANGE_SCRIPT),
+        "--start-date",
+        start_date.strftime("%Y-%m-%d"),
+        "--end-date",
+        end_date.strftime("%Y-%m-%d"),
+    ]
+
+    print()
+    print("Running:", " ".join(command))
+
+    subprocess.run(
+        command,
+        cwd=PROJECT_ROOT,
+        check=True,
+    )
+
+
+if __name__ == "__main__":
+    main()
