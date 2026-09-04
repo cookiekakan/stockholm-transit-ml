@@ -9,7 +9,13 @@ jobs:
       - uses: astral-sh/setup-uv@v7
         with:
           enable-cache: true
-      - run: uv run python -c "import os; print('DATABASE_URL set:', bool(os.environ.get('DATABASE_URL'))); print('TRAFIKLAB_KODA_API_KEY set:', bool(os.environ.get('TRAFIKLAB_KODA_API_KEY')))"
+      - run: uv run python run_koda_range.py --start-date 2026-08-22 --end-date 2026-08-28
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           TRAFIKLAB_KODA_API_KEY: ${{ secrets.TRAFIKLAB_KODA_API_KEY }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: koda-range-output
+          path: data/gold/training
+          if-no-files-found: error
+          retention-days: 4
