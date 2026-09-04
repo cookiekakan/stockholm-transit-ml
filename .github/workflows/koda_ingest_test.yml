@@ -1,7 +1,9 @@
-name: koda ingest (manual test)
+name: koda ingest (daily)
 on:
   workflow_dispatch:
-jobs: 
+  schedule:
+    - cron: "30 6 * * *"
+jobs:
   ingest:
     runs-on: ubuntu-latest
     steps:
@@ -9,13 +11,13 @@ jobs:
       - uses: astral-sh/setup-uv@v7
         with:
           enable-cache: true
-      - run: uv run python run_koda_range.py --start-date 2026-08-22 --end-date 2026-08-28
+      - run: uv run python src/pipelines/koda_daily_ingest.py
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           TRAFIKLAB_KODA_API_KEY: ${{ secrets.TRAFIKLAB_KODA_API_KEY }}
       - uses: actions/upload-artifact@v4
         with:
-          name: koda-range-output
+          name: koda-daily-output
           path: data/gold/training
           if-no-files-found: error
           retention-days: 4
