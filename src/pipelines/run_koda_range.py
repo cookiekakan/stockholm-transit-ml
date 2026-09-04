@@ -15,6 +15,11 @@ CORPUS_SCRIPT = (
     / "src/transformation/build_training_corpus.py"
 )
 
+LOAD_FEATURES_SCRIPT = (
+    PROJECT_ROOT
+    / "src/pipelines/load_koda_features.py"
+)
+
 
 def valid_date(value):
     try:
@@ -50,7 +55,7 @@ def run_script(script, *args):
     command = [
         sys.executable,
         str(script),
-        *args,
+        *[str(arg) for arg in args],
     ]
 
     print()
@@ -105,9 +110,31 @@ def main():
         end_date.strftime("%Y-%m-%d"),
     )
 
+    start_date_str = start_date.strftime("%Y-%m-%d")
+    end_date_str = end_date.strftime("%Y-%m-%d")
+
+    corpus_file = (
+        PROJECT_ROOT
+        / "data/gold/training/datasets"
+        / (
+            f"ragsved_line19_training_"
+            f"{start_date_str}_to_{end_date_str}.parquet"
+        )
+    )
+
+    if not corpus_file.exists():
+        raise FileNotFoundError(
+            f"Training corpus was not created: {corpus_file}"
+        )
+
     print()
     print("Finished KoDa date range")
 
+    run_script(
+        LOAD_FEATURES_SCRIPT,
+        "--input",
+        corpus_file.relative_to(PROJECT_ROOT),
+    )
 
 if __name__ == "__main__":
     main()
