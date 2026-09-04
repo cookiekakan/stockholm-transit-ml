@@ -10,10 +10,10 @@ RANGE_SCRIPT = (
     / "src/pipelines/run_koda_range.py"
 )
 
-UPLOAD_SCRIPT = (
-    PROJECT_ROOT
-    / "src/pipelines/lhz_upload_to_neon.py"
-)
+#UPLOAD_SCRIPT = (
+#    PROJECT_ROOT
+#    / "src/pipelines/lhz_upload_to_neon.py"
+#)
 
 
 def run_script(script, *args):
@@ -50,13 +50,13 @@ def main():
         end_str,
     )
 
-    run_script(
-        UPLOAD_SCRIPT,
-        "--start-date",
-        start_str,
-        "--end-date",
-        end_str,
-    )
+#    run_script(
+#        UPLOAD_SCRIPT,
+#        "--start-date",
+#        start_str,
+#        "--end-date",
+#        end_str,
+#    )
 
 
 if __name__ == "__main__":
