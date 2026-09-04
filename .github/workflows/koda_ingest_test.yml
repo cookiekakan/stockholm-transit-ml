@@ -9,7 +9,7 @@ jobs:
       - uses: astral-sh/setup-uv@v7
         with:
           enable-cache: true
-      - run: uv run python run_koda_range.py --start-date 2026-08-22 --end-date 2026-08-28
+      - run: uv run python src/pipelines/run_koda_range.py --start-date 2026-08-22 --end-date 2026-08-28
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           TRAFIKLAB_KODA_API_KEY: ${{ secrets.TRAFIKLAB_KODA_API_KEY }}
