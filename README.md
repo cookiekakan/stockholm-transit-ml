@@ -592,21 +592,6 @@ A ticket is complete when:
 
 ---
 
-## Data governance
-
-The project uses public transport data and does not intentionally process personal information.
-
-The project will document:
-
-- data ownership
-- Trafiklab usage and licensing terms
-- storage and redistribution rules
-- handling of stored project data after the course
-
-Large generated datasets are not published in the Git repository.
-
----
-
 ## Technical platform
 
 | Component | Service |
