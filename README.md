@@ -466,6 +466,37 @@ In VS Code, use the project interpreter:
 ```
 
 ---
+## Load the Model
+
+The trained model is saved as a pickle file (`model_version.pkl`). To load and use it:
+
+```python
+import pickle
+
+#Load the model
+with open("model_version.pkl", "rb") as f:
+    model = pickle.load(f)
+
+# Use the model for predictions. Example usage — replace X_new with your actual input data
+predictions = model.predict(X_new)
+```
+
+### Requirements
+- Make sure you're using the same Python and library versions (e.g. scikit-learn) that were used to train the model — pickle files are not guaranteed to be compatible across different versions.
+- The `model_version.pkl` file must be in the same directory as your script, or provide the full path:
+
+```python
+with open("path/to/model_version.pkl", "rb") as f:
+    model = pickle.load(f)
+```
+
+To run a script that loads the model, use `uv run`:
+
+```bash
+uv run python models/model_version.py
+```
+
+---
 
 ## Git workflow
 
