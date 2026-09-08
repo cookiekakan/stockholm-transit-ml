@@ -21,8 +21,7 @@ from src.features.validate_features import (
 )
 
 from src.storage.postgres import (
-    ensure_historical_features_table,
-    insert_historical_features,
+    replace_historical_features,
 )
 
 
@@ -72,9 +71,7 @@ def main():
     if args.limit is not None:
         df = df.head(args.limit)
 
-    ensure_historical_features_table()
-
-    insert_historical_features(df)
+    replace_historical_features(df)
 
     print("Upload finished.")
 

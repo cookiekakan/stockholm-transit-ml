@@ -15,22 +15,61 @@ def get_connection():
 
     if not database_url:
         raise RuntimeError(
-            "DATABASE_URL is not configured."
+            "DATABASE_URL is missing."
         )
 
     return psycopg.connect(database_url)
 
 
-def ensure_historical_features_table():
-    """
-    Create the historical KoDa feature table if it does not exist.
-    """
-
+def create_tables():
     sql = """
+    CREATE TABLE IF NOT EXISTS koda_ingestion_days (
+        service_date DATE PRIMARY KEY,
+        features_loaded BOOLEAN NOT NULL DEFAULT FALSE,
+        feature_rows INTEGER NOT NULL DEFAULT 0,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+
+
+    CREATE TABLE IF NOT EXISTS koda_hour_status (
+        service_date DATE NOT NULL,
+        hour SMALLINT NOT NULL,
+        status TEXT NOT NULL,
+        silver_rows INTEGER NOT NULL DEFAULT 0,
+        error_message TEXT,
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+
+        PRIMARY KEY (
+            service_date,
+            hour
+        ),
+
+        FOREIGN KEY (
+            service_date
+        )
+        REFERENCES koda_ingestion_days(service_date)
+        ON DELETE CASCADE,
+
+        CHECK (
+            hour BETWEEN 0 AND 23
+        ),
+
+        CHECK (
+            status IN (
+                'complete',
+                'empty',
+                'unavailable',
+                'failed'
+            )
+        )
+    );
+
+
     CREATE TABLE IF NOT EXISTS historical_features (
         feature_id BIGSERIAL PRIMARY KEY,
 
         service_date DATE NOT NULL,
+
         trip_id TEXT NOT NULL,
         stop_id TEXT NOT NULL,
 
@@ -54,6 +93,12 @@ def ensure_historical_features_table():
         source TEXT NOT NULL DEFAULT 'koda',
         created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
 
+        FOREIGN KEY (
+            service_date
+        )
+        REFERENCES koda_ingestion_days(service_date)
+        ON DELETE CASCADE,
+
         UNIQUE (
             service_date,
             trip_id,
@@ -67,17 +112,117 @@ def ensure_historical_features_table():
         with conn.cursor() as cur:
             cur.execute(sql)
 
-    print("historical_features table is ready.")
+    print("Database tables are ready.")
 
 
-def insert_historical_features(df):
-    """
-    Insert historical KoDa feature rows into PostgreSQL.
-
-    Existing rows with the same unique key are skipped.
-    """
-
+def create_ingestion_day(service_date):
     sql = """
+    INSERT INTO koda_ingestion_days (
+        service_date
+    )
+    VALUES (%s)
+
+    ON CONFLICT (service_date)
+    DO UPDATE SET
+        features_loaded = FALSE,
+        feature_rows = 0;
+    """
+
+    with get_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                sql,
+                (service_date,),
+            )
+
+
+def upsert_koda_hour_status(
+    service_date,
+    hour,
+    status,
+    silver_rows=0,
+    error_message=None,
+):
+    sql = """
+    INSERT INTO koda_hour_status (
+        service_date,
+        hour,
+        status,
+        silver_rows,
+        error_message
+    )
+    VALUES (%s, %s, %s, %s, %s)
+
+    ON CONFLICT (
+        service_date,
+        hour
+    )
+    DO UPDATE SET
+        status = EXCLUDED.status,
+        silver_rows = EXCLUDED.silver_rows,
+        error_message = EXCLUDED.error_message,
+        updated_at = NOW();
+    """
+
+    with get_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                sql,
+                (
+                    service_date,
+                    hour,
+                    status,
+                    silver_rows,
+                    error_message,
+                ),
+            )
+
+def replace_historical_features(df):
+    if df.empty:
+        raise ValueError(
+            "Cannot replace historical features with an empty dataset."
+        )
+
+    service_dates = (
+        df["service_date"]
+        .astype(str)
+        .unique()
+    )
+
+    if len(service_dates) != 1:
+        raise ValueError(
+            "Expected exactly one service_date "
+            "when replacing daily features."
+        )
+
+    service_date = service_dates[0]
+
+    columns = [
+        "service_date",
+        "trip_id",
+        "stop_id",
+        "prediction_time",
+        "scheduled_departure",
+        "current_delay",
+        "minutes_to_departure",
+        "travel_direction",
+        "travel_direction_code",
+        "scheduled_hour",
+        "weekday",
+        "is_weekend",
+        "final_delay",
+        "target_time",
+        "target_minutes_after_departure",
+    ]
+
+    rows = list(
+        df[columns].itertuples(
+            index=False,
+            name=None,
+        )
+    )
+
+    insert_sql = """
     INSERT INTO historical_features (
         service_date,
         trip_id,
@@ -99,52 +244,77 @@ def insert_historical_features(df):
         %s, %s, %s, %s, %s,
         %s, %s, %s, %s, %s,
         %s, %s, %s, %s, %s
-    )
-    ON CONFLICT (
-        service_date,
-        trip_id,
-        stop_id,
-        prediction_time
-    )
-    DO NOTHING;
+    );
     """
-
-    rows = list(
-        df[
-            [
-                "service_date",
-                "trip_id",
-                "stop_id",
-                "prediction_time",
-                "scheduled_departure",
-                "current_delay",
-                "minutes_to_departure",
-                "travel_direction",
-                "travel_direction_code",
-                "scheduled_hour",
-                "weekday",
-                "is_weekend",
-                "final_delay",
-                "target_time",
-                "target_minutes_after_departure",
-            ]
-        ].itertuples(
-            index=False,
-            name=None,
-        )
-    )
 
     with get_connection() as conn:
         with conn.cursor() as cur:
+            cur.execute(
+                """
+                DELETE FROM historical_features
+                WHERE service_date = %s;
+                """,
+                (service_date,),
+            )
+
             cur.executemany(
-                sql,
+                insert_sql,
                 rows,
             )
 
+            cur.execute(
+                """
+                UPDATE koda_ingestion_days
+                SET
+                    features_loaded = TRUE,
+                    feature_rows = %s
+                WHERE service_date = %s;
+                """,
+                (
+                    len(rows),
+                    service_date,
+                ),
+            )
+
     print(
-        f"Processed {len(rows)} historical feature rows."
+        f"Replaced historical features for "
+        f"{service_date}: {len(rows)} rows."
     )
+
+def is_koda_day_finalized(service_date):
+    sql = """
+    SELECT EXISTS (
+            SELECT 1
+            FROM koda_ingestion_days AS day
+            WHERE day.service_date = %s
+            AND day.features_loaded = TRUE
+            AND (
+                SELECT COUNT(*)
+                FROM koda_hour_status AS hour_status
+                WHERE hour_status.service_date = day.service_date
+                    AND hour_status.status IN (
+                        'complete',
+                        'empty',
+                        'unavailable'
+                    )
+            ) = 24
+        );
+        """
+
+    with get_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                sql,
+                (service_date,),
+            )
+
+            result = cur.fetchone()
+
+    if result is None:
+        return False
+
+    return bool(result[0])
 
 
 if __name__ == "__main__":
-    ensure_historical_features_table()
+    create_tables()

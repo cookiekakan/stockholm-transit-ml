@@ -242,6 +242,7 @@ def build_training_dataset(
     return training_df
 
 
+
 def main():
     args = parse_args()
     date = args.date
@@ -264,6 +265,8 @@ def main():
         prediction_rows,
         target_rows,
     )
+
+    training_df["service_date"] = date
 
     print(f"Source rows: {len(df)}")
     print(f"Source trips: {df['trip_id'].nunique()}")
