@@ -54,7 +54,7 @@ def main():
 
     params = {
         "date": date,
-        "hour": hour,
+        "hour": f"{hour:02d}",
         "key": API_KEY,
     }
 
@@ -115,6 +115,24 @@ def main():
             time.sleep(PREPARATION_POLL_SECONDS)
             continue
 
+        if (
+            response.status_code == 400
+            and "does not exist" in response.text
+        ):
+            print(
+                f"KoDa data unavailable for "
+                f"{date} hour {hour:02d}: "
+                f"{response.text}",
+                file=sys.stderr,
+            )
+            sys.exit(2)
+
+        if not response.ok:
+            print(
+                f"KoDa error response: {response.text}",
+                file=sys.stderr,
+            )
+
         response.raise_for_status()
 
         with output_file.open("wb") as file:
@@ -136,4 +154,4 @@ if __name__ == "__main__":
             f"ERROR: {exc}",
             file=sys.stderr,
         )
-        sys.exit(2)
+        sys.exit(3)

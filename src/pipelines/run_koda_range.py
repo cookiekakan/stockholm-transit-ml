@@ -2,17 +2,18 @@ import argparse, subprocess, sys
 from datetime import datetime, timedelta
 from pathlib import Path
 
-
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
+
+sys.path.insert(0, str(PROJECT_ROOT))
+
+from src.storage.postgres import (
+    create_tables,
+    is_koda_day_finalized,
+)
 
 DAY_SCRIPT = (
     PROJECT_ROOT
     / "src/pipelines/run_koda_day.py"
-)
-
-CORPUS_SCRIPT = (
-    PROJECT_ROOT
-    / "src/transformation/build_training_corpus.py"
 )
 
 LOAD_FEATURES_SCRIPT = (
@@ -71,6 +72,8 @@ def run_script(script, *args):
 def main():
     args = parse_args()
 
+    create_tables()
+
     start_date = args.start_date
     end_date = args.end_date
 
@@ -89,52 +92,42 @@ def main():
         print(f"Processing day {date}")
         print("=" * 60)
 
+        if is_koda_day_finalized(date):
+            print(
+                f"{date} already has all 24 hours complete "
+                "in the database. Skipping day."
+            )
+
+            current_date += timedelta(days=1)
+            continue
+
         run_script(
             DAY_SCRIPT,
             "--date",
             date,
         )
 
+        daily_gold_file = (
+            PROJECT_ROOT
+            / "data/gold/training"
+            / f"ragsved_line19_training_{date}.parquet"
+        )
+
+        if not daily_gold_file.exists():
+            raise FileNotFoundError(
+                f"Daily Gold was not created: {daily_gold_file}"
+            )
+
+        run_script(
+            LOAD_FEATURES_SCRIPT,
+            "--input",
+            daily_gold_file.relative_to(PROJECT_ROOT),
+        )
+
         current_date += timedelta(days=1)
 
     print()
-    print("=" * 60)
-    print("Building multi-day training corpus")
-    print("=" * 60)
-
-    run_script(
-        CORPUS_SCRIPT,
-        "--start-date",
-        start_date.strftime("%Y-%m-%d"),
-        "--end-date",
-        end_date.strftime("%Y-%m-%d"),
-    )
-
-    start_date_str = start_date.strftime("%Y-%m-%d")
-    end_date_str = end_date.strftime("%Y-%m-%d")
-
-    corpus_file = (
-        PROJECT_ROOT
-        / "data/gold/training/datasets"
-        / (
-            f"ragsved_line19_training_"
-            f"{start_date_str}_to_{end_date_str}.parquet"
-        )
-    )
-
-    if not corpus_file.exists():
-        raise FileNotFoundError(
-            f"Training corpus was not created: {corpus_file}"
-        )
-
-    print()
     print("Finished KoDa date range")
-
-    run_script(
-        LOAD_FEATURES_SCRIPT,
-        "--input",
-        corpus_file.relative_to(PROJECT_ROOT),
-    )
 
 if __name__ == "__main__":
     main()

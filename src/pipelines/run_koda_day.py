@@ -1,8 +1,15 @@
-import argparse, subprocess, sys, shutil, zipfile
+import argparse, subprocess, sys, shutil, zipfile, pandas as pd
 from datetime import datetime
 from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
+
+sys.path.insert(0, str(PROJECT_ROOT))
+
+from src.storage.postgres import (
+    create_ingestion_day,
+    upsert_koda_hour_status,
+)
 
 FETCH_STATIC_SCRIPT = (
     PROJECT_ROOT
@@ -189,9 +196,9 @@ def main():
             "--start-hour must be before or equal to --end-hour"
         )
 
-    ensure_static_gtfs(date)
+    create_ingestion_day(date)
 
-    unavailable_hours = []
+    ensure_static_gtfs(date)
 
     for hour in range(start_hour, end_hour + 1):
         silver_file = (
@@ -216,10 +223,27 @@ def main():
                 f"Silver already exists, skipping hour {hour:02d}"
             )
 
+            silver_rows = len(
+                pd.read_parquet(silver_file)
+            )
+
+            status = (
+                "empty"
+                if silver_rows == 0
+                else "complete"
+            )
+
+            upsert_koda_hour_status(
+                date,
+                hour,
+                status,
+                silver_rows=silver_rows,
+            )
+
             cleanup_unpacked_hour(
-                    date,
-                    hour,
-                )
+                date,
+                hour,
+            )
 
             continue
 
@@ -253,10 +277,54 @@ def main():
                     f"{silver_file}"
                 )
 
-        except (
-            subprocess.CalledProcessError,
-            FileNotFoundError,
-        ) as exc:
+            silver_rows = len(
+                pd.read_parquet(silver_file)
+            )
+
+            status = (
+                "empty"
+                if silver_rows == 0
+                else "complete"
+            )
+
+            upsert_koda_hour_status(
+                date,
+                hour,
+                status,
+                silver_rows=silver_rows,
+            )
+
+        except subprocess.CalledProcessError as exc:
+            print()
+            print(
+                f"WARNING: Could not process "
+                f"{date} hour {hour:02d}"
+            )
+            print(f"{type(exc).__name__}: {exc}")
+
+            if exc.returncode == 2:
+                status = "unavailable"
+
+                print(
+                    "KoDa reports that source data "
+                    "does not exist for this hour."
+                )
+            else:
+                status = "failed"
+
+                print(
+                    "Technical processing failure. "
+                    "This hour should be retried later."
+                )
+
+            upsert_koda_hour_status(
+                date,
+                hour,
+                status,
+                error_message=str(exc),
+            )
+
+        except FileNotFoundError as exc:
             print()
             print(
                 f"WARNING: Could not process "
@@ -264,11 +332,16 @@ def main():
             )
             print(f"{type(exc).__name__}: {exc}")
             print(
-                "Marking hour as unavailable "
-                "and continuing."
+                "Technical processing failure. "
+                "This hour should be retried later."
             )
 
-            unavailable_hours.append(hour)
+            upsert_koda_hour_status(
+                date,
+                hour,
+                "failed",
+                error_message=str(exc),
+            )
 
         finally:
             cleanup_unpacked_hour(
