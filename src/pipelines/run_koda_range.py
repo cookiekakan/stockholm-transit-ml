@@ -82,6 +82,8 @@ def main():
             "--start-date must be before or equal to --end-date"
         )
 
+    failed_days = []
+
     current_date = start_date
 
     while current_date <= end_date:
@@ -101,11 +103,29 @@ def main():
             current_date += timedelta(days=1)
             continue
 
-        run_script(
-            DAY_SCRIPT,
-            "--date",
-            date,
-        )
+        try:
+            run_script(
+                DAY_SCRIPT,
+                "--date",
+                date,
+            )
+        except subprocess.CalledProcessError as exc:
+            print()
+            print(
+                f"WARNING: Pipeline failed for {date}."
+            )
+            print(
+                "Skipping this day and continuing "
+                "with the next date."
+            )
+            print(
+                f"{type(exc).__name__}: {exc}"
+            )
+
+            failed_days.append(date)
+
+            current_date += timedelta(days=1)
+            continue
 
         daily_gold_file = (
             PROJECT_ROOT
@@ -126,6 +146,15 @@ def main():
 
         current_date += timedelta(days=1)
 
+    if failed_days:
+        print()
+        print("=" * 60)
+        print("Days that could not be processed:")
+        print("=" * 60)
+
+        for failed_date in failed_days:
+            print(f"- {failed_date}")
+    
     print()
     print("Finished KoDa date range")
 
