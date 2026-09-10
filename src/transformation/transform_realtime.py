@@ -1,98 +1,166 @@
-import json, pandas as pd
+import argparse, json
 from pathlib import Path
 
-
-RAW_DIR = Path("data/raw/realtime/")
-SILVER_DIR = Path("data/silver/realtime")
+import pandas as pd
 
 
-def get_latest_raw_file():
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
 
-    raw_files = list(RAW_DIR.glob("*.json"))
+SILVER_DIR = (
+    PROJECT_ROOT
+    / "data/silver/realtime"
+)
 
-    if not raw_files:
-        raise FileNotFoundError(f"No Json files found in {RAW_DIR}")
-
-    latest_file = max(raw_files, key=lambda path: path.stat().st_mtime)
-
-    return latest_file
+STOCKHOLM_TZ = "Europe/Stockholm"
 
 
-def main():
+def parse_args():
+    parser = argparse.ArgumentParser()
 
-    latest_file = get_latest_raw_file()
+    parser.add_argument(
+        "--input",
+        required=True,
+        help="Path to Realtime raw JSON file.",
+    )
 
-    print(f"Transforming: {latest_file}")
+    return parser.parse_args()
 
-    with latest_file.open("r", encoding="utf-8") as file:
+
+def stockholm_to_utc(series):
+    """
+    Trafiklab Realtime timestamps are local Stockholm
+    timestamps without an explicit timezone offset.
+    """
+
+    timestamps = pd.to_datetime(
+        series,
+        errors="coerce",
+    )
+
+    return (
+        timestamps
+        .dt.tz_localize(
+            STOCKHOLM_TZ,
+            ambiguous="raise",
+            nonexistent="raise",
+        )
+        .dt.tz_convert("UTC")
+    )
+
+
+def transform_realtime(raw_file):
+    raw_file = Path(raw_file)
+
+    if not raw_file.is_absolute():
+        raw_file = PROJECT_ROOT / raw_file
+
+    if not raw_file.exists():
+        raise FileNotFoundError(
+            f"Realtime raw file does not exist: {raw_file}"
+        )
+
+    print(f"Transforming: {raw_file}")
+
+    with raw_file.open(
+        "r",
+        encoding="utf-8",
+    ) as file:
         raw_data = json.load(file)
 
     departures = raw_data["data"]["departures"]
 
-    metro_departures = []
+    records = []
 
     for departure in departures:
-        if departure["route"]["transport_mode"] == "METRO":
-            metro_departures.append(
-                {
-                    "trip_id": departure["trip"]["trip_id"],
-                    "stop_id": departure["stop"]["id"],
-                    "scheduled": departure["scheduled"],
-                    "realtime": departure["realtime"],
-                    "delay": departure["delay"],
-                    "direction": departure["route"]["direction"],
-                    "line": departure["route"]["designation"],
-                    "canceled": departure["canceled"],
-                    "ingested_at": raw_data["ingested_at"],
-                    "source_timestamp": raw_data["data"].get("timestamp"),
-                }
-            )
+        route = departure["route"]
 
-    df = pd.DataFrame(metro_departures)
+        if (
+            route["transport_mode"] != "METRO"
+            or route["designation"] != "19"
+        ):
+            continue
+
+        records.append(
+            {
+                "trip_id": departure["trip"]["trip_id"],
+                "stop_id": departure["stop"]["id"],
+                "scheduled": departure["scheduled"],
+                "realtime": departure["realtime"],
+                "delay": departure["delay"],
+                "direction": route["direction"],
+                "line": route["designation"],
+                "canceled": departure["canceled"],
+                "ingested_at": raw_data["ingested_at"],
+                "source_timestamp": (raw_data["data"].get("timestamp")),
+                "source": raw_data["source"],
+            }
+        )
+
+    df = pd.DataFrame(records)
 
     if df.empty:
-        raise ValueError("No metro departures found in raw snapshot")
+        raise ValueError(
+            "No Line 19 metro departures found "
+            "in Realtime snapshot."
+        )
 
-    df["scheduled"] = pd.to_datetime(
-        df["scheduled"],
-        errors="coerce",
-        utc=True
+    df["scheduled"] = stockholm_to_utc(
+        df["scheduled"]
     )
 
-    df["realtime"] = pd.to_datetime(
-        df["realtime"],
-        errors="coerce",
-        utc=True
+    df["realtime"] = stockholm_to_utc(
+        df["realtime"]
     )
 
-    df["source_timestamp"] = pd.to_datetime(
-        df["source_timestamp"],
-        errors="coerce",
-        utc=True
+    df["source_timestamp"] = stockholm_to_utc(
+        df["source_timestamp"]
     )
 
+    # ingested_at is created by our fetcher
+    # with an explicit UTC timezone.
     df["ingested_at"] = pd.to_datetime(
         df["ingested_at"],
-        errors="coerce"
+        errors="coerce",
+        utc=True,
     )
 
     df["delay"] = pd.to_numeric(
         df["delay"],
-        errors="coerce"
+        errors="coerce",
     )
 
-    df["canceled"] = df["canceled"].astype("boolean")
+    df["canceled"] = df["canceled"].astype(
+        "boolean"
+    )
 
-    SILVER_DIR.mkdir(parents=True, exist_ok=True)
+    SILVER_DIR.mkdir(
+        parents=True,
+        exist_ok=True,
+    )
 
-    output_file = SILVER_DIR / f"{latest_file.stem}.parquet"
+    output_file = (
+        SILVER_DIR
+        / f"{raw_file.stem}.parquet"
+    )
 
-    print(df.dtypes)
-
-    df.to_parquet(output_file, index=False)
+    df.to_parquet(
+        output_file,
+        index=False,
+    )
 
     print(f"Silver rows: {len(df)}")
     print(f"Saved: {output_file}")
+
+    return output_file
+
+
+def main():
+    args = parse_args()
+
+    transform_realtime(
+        args.input
+    )
+
 
 if __name__ == "__main__":
     main()

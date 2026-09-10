@@ -106,6 +106,44 @@ def create_tables():
             prediction_time
         )
     );
+
+
+    CREATE TABLE IF NOT EXISTS live_features (
+        feature_id BIGSERIAL PRIMARY KEY,
+
+        service_date DATE NOT NULL,
+
+        trip_id TEXT NOT NULL,
+        stop_id TEXT NOT NULL,
+
+        prediction_time TIMESTAMPTZ NOT NULL,
+        ingested_at TIMESTAMPTZ NOT NULL,
+        scheduled_departure TIMESTAMPTZ NOT NULL,
+
+        current_delay DOUBLE PRECISION NOT NULL,
+        minutes_to_departure DOUBLE PRECISION NOT NULL,
+
+        travel_direction TEXT NOT NULL,
+        travel_direction_code INTEGER NOT NULL,
+
+        scheduled_hour INTEGER NOT NULL,
+        weekday INTEGER NOT NULL,
+        is_weekend INTEGER NOT NULL,
+
+        canceled BOOLEAN NOT NULL DEFAULT FALSE,
+
+        source TEXT NOT NULL DEFAULT 'trafiklab_realtime',
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+
+        UNIQUE (
+            prediction_time,
+            trip_id,
+            stop_id
+        )
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_live_features_prediction_time
+    ON live_features(prediction_time DESC);
     """
 
     with get_connection() as conn:
@@ -280,6 +318,107 @@ def replace_historical_features(df):
         f"Replaced historical features for "
         f"{service_date}: {len(rows)} rows."
     )
+
+def insert_live_features(df):
+    if df.empty:
+        raise ValueError(
+            "Cannot insert an empty live feature dataset."
+        )
+
+    columns = [
+        "service_date",
+        "trip_id",
+        "stop_id",
+        "prediction_time",
+        "ingested_at",
+        "scheduled_departure",
+        "current_delay",
+        "minutes_to_departure",
+        "travel_direction",
+        "travel_direction_code",
+        "scheduled_hour",
+        "weekday",
+        "is_weekend",
+        "canceled",
+        "source",
+    ]
+
+    rows = list(
+        df[columns].itertuples(
+            index=False,
+            name=None,
+        )
+    )
+
+    sql = """
+    INSERT INTO live_features (
+        service_date,
+        trip_id,
+        stop_id,
+        prediction_time,
+        ingested_at,
+        scheduled_departure,
+        current_delay,
+        minutes_to_departure,
+        travel_direction,
+        travel_direction_code,
+        scheduled_hour,
+        weekday,
+        is_weekend,
+        canceled,
+        source
+    )
+    VALUES (
+        %s, %s, %s, %s, %s,
+        %s, %s, %s, %s, %s,
+        %s, %s, %s, %s, %s
+    )
+    ON CONFLICT (
+        prediction_time,
+        trip_id,
+        stop_id
+    )
+    DO UPDATE SET
+        ingested_at = EXCLUDED.ingested_at,
+        scheduled_departure = EXCLUDED.scheduled_departure,
+        current_delay = EXCLUDED.current_delay,
+        minutes_to_departure = EXCLUDED.minutes_to_departure,
+        travel_direction = EXCLUDED.travel_direction,
+        travel_direction_code = EXCLUDED.travel_direction_code,
+        scheduled_hour = EXCLUDED.scheduled_hour,
+        weekday = EXCLUDED.weekday,
+        is_weekend = EXCLUDED.is_weekend,
+        canceled = EXCLUDED.canceled,
+        source = EXCLUDED.source
+    RETURNING feature_id;
+    """
+
+    feature_ids = []
+
+    with get_connection() as conn:
+        with conn.cursor() as cur:
+            for row in rows:
+                cur.execute(
+                    sql,
+                    row,
+                )
+
+                result = cur.fetchone()
+
+                if result is None:
+                    raise RuntimeError(
+                        "Database did not return feature_id."
+                    )
+
+                feature_ids.append(
+                    result[0]
+                )
+
+    print(
+        f"Stored {len(feature_ids)} live feature rows."
+    )
+
+    return feature_ids
 
 def is_koda_day_finalized(service_date):
     sql = """
