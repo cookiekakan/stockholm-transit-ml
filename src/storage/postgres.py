@@ -1,6 +1,7 @@
 import os
 from pathlib import Path
 
+import pandas as pd
 import psycopg
 from dotenv import load_dotenv
 
@@ -315,6 +316,27 @@ def is_koda_day_finalized(service_date):
 
     return bool(result[0])
 
+# Note: cursor-based get_historical_features() returns tz-aware timestamps labeled
+# GMT instead of UTC (functionally identical, no offset difference) — cosmetic
+# difference from the previous pd.read_sql implementation.
+
+def get_historical_features():
+    """Read all rows from historical_features as a pandas DataFrame.
+
+    Raises RuntimeError if DATABASE_URL is missing (via get_connection()).
+    """
+    query = "SELECT * FROM historical_features;"
+
+    with get_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(query)
+            rows = cur.fetchall()
+            description = cur.description
+            if description is None:
+                raise RuntimeError("Query returned no column description.")
+            columns = [desc[0] for desc in description]
+
+    return pd.DataFrame(rows, columns=columns)
 
 if __name__ == "__main__":
     create_tables()
