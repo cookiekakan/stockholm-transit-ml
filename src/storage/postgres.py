@@ -338,5 +338,34 @@ def get_historical_features():
 
     return pd.DataFrame(rows, columns=columns)
 
+
+def load_training_data():
+    query = """
+        SELECT
+            service_date,
+            prediction_time,
+            current_delay,
+            minutes_to_departure,
+            scheduled_hour,
+            weekday,
+            is_weekend,
+            travel_direction_code,
+            final_delay
+        FROM historical_features
+        ORDER BY service_date, prediction_time;
+    """
+
+    with get_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(query)
+            rows = cur.fetchall()
+            description = cur.description
+            if description is None:
+                raise RuntimeError("Query returned no column description.")
+            columns = [desc[0] for desc in description]
+
+    return pd.DataFrame(rows, columns=columns)
+
+
 if __name__ == "__main__":
     create_tables()
