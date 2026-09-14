@@ -1,47 +1,22 @@
 """Delay prediction model, trained on historical_features from Neon.
 
-Data access:
-- Training data comes from load_training_data() in src/storage/postgres.py.
-  That function selects exactly the columns needed for training directly
-  in SQL (service_date, prediction_time, the MODEL_FEATURES columns, and
-  final_delay), rather than pulling every raw column and preprocessing
-  them locally in this file.
-- Feature selection goes through get_model_features() in
-  src/features/build_features.py (MODEL_FEATURES). Training and live
-  prediction both import from that single list, so the two code paths
-  cannot drift apart on which columns count as model input.
+- Training data: load_training_data() (src/storage/postgres.py).
+  Features: get_model_features() / MODEL_FEATURES (src/features/build_features.py),
+  shared with live prediction so the two paths cannot drift apart.
+- Train/test split: chronological, by service_date (day-level), oldest
+  ~80% train / newest ~20% test. Prevents same-day leakage and mimics
+  real future prediction.
+- Evaluation: R^2, MAE, RMSE, plus a naive baseline (predict = current_delay).
+  Current result: the trained model does not yet clearly beat the
+  baseline (MAE ~19.6 vs ~19.5 min) -- an open problem, not solved.
+- Feature importance: current_delay dominates (~86%); other features
+  contribute little with the current ~21 days of data.
+- Artifacts: models/model.pkl (gitignored, ~110+ MB; long-term versioning
+  belongs on Hugging Face Hub, not Git), feature_importance.csv/.png,
+  training_metrics.csv (overwritten per run), predicted_vs_actual.png.
 
-Train/test split:
-- Chronological (time-based) split at service_date (day) level: the
-  oldest ~80% of days are used for training, the newest ~20% for
-  testing. Splitting at day level, not row level, avoids leaking
-  same-day correlation (weather, traffic conditions) between train
-  and test.
-- Row counts, prediction_time ranges for both sets, and a runtime check
-  that the last train timestamp is not later than the first test
-  timestamp are printed and verified when train() runs.
-
-Not included in this version:
-- No preprocess() / add_datetime_features() / DATETIME_COLUMNS step.
-  An earlier version decomposed target_time into targ_hour /
-  targ_weekday / targ_month and used those as model features. That is a
-  data leakage bug: target_time only becomes known once a trip has
-  already arrived, at the same moment final_delay becomes known, so it
-  cannot be a legitimate input feature. Restricting training to
-  MODEL_FEATURES columns via get_model_features() removes this risk by
-  construction rather than by manually dropping columns after the fact.
-- predict() takes a CSV that already has the MODEL_FEATURES columns
-  (current_delay, minutes_to_departure, scheduled_hour, weekday,
-  is_weekend, travel_direction_code). No stop_id category mapping and
-  no raw datetime parsing are needed, since those columns are not part
-  of MODEL_FEATURES.
-
-Known limitations:
-- Small historical data sets resulting in a small test set, so
-  evaluation metrics should be treated as indicative, not
-  robust.
-- load_training_data() reads the ENTIRE historical_features table on
-  every call; no date filtering or pagination yet.
+Known limitations: small dataset (~21 days); load_training_data() always
+reads the full table, no date filtering/pagination yet.
 """
 
 import sys
@@ -69,9 +44,10 @@ from src.features.build_features import get_model_features
 # since it's simpler to reason about and
 # doesn't need as much tuning to avoid overfitting on a small sample.
 
-MODEL_PATH = "model.pkl"
+# Model file path
+MODEL_PATH = PROJECT_ROOT / "models" / "model.pkl"
 
-## Training and prediction functions
+# Training and prediction functions
 def time_based_split(df, train_fraction=0.8):
     """Split a DataFrame chronologically by service_date.
 
