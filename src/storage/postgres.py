@@ -1,6 +1,7 @@
 import os
 from pathlib import Path
 
+import pandas as pd
 import psycopg
 from dotenv import load_dotenv
 
@@ -314,6 +315,71 @@ def is_koda_day_finalized(service_date):
         return False
 
     return bool(result[0])
+
+
+# The _ensure_utc() function below normalizes the label to UTC for consistency with other scripts that hardcode an assumption of UTC.
+def _ensure_utc(df, datetime_columns):
+
+    df = df.copy()
+    for col in datetime_columns:
+        if col in df.columns:
+            df[col] = pd.to_datetime(df[col], utc=True)
+    return df
+
+
+# This function is used in the model training script to load the training data from the database.
+def load_training_data():
+    query = """
+        SELECT
+            service_date,
+            prediction_time,
+            current_delay,
+            minutes_to_departure,
+            scheduled_hour,
+            weekday,
+            is_weekend,
+            travel_direction_code,
+            final_delay
+        FROM historical_features
+        ORDER BY service_date, prediction_time;
+    """
+
+    with get_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(query)
+            rows = cur.fetchall()
+            description = cur.description
+
+    if description is None:
+        raise RuntimeError("Query returned no column description.")
+    columns = [desc[0] for desc in description]
+
+    df = pd.DataFrame(rows, columns=columns)
+    df = _ensure_utc(df, ["prediction_time"])
+    return df
+
+
+# This function is not used in the model training script, but it is provided for completeness and potential future use.
+def get_historical_features():
+    """Read ALL rows from historical_features as a pandas DataFrame.
+
+    Raises RuntimeError if DATABASE_URL is missing (via get_connection()).
+    """
+    query = "SELECT * FROM historical_features;"
+
+    with get_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(query)
+            rows = cur.fetchall()
+            description = cur.description
+            if description is None:
+                raise RuntimeError("Query returned no column description.")
+            columns = [desc[0] for desc in description]
+
+    df = pd.DataFrame(rows, columns=columns)
+    df = _ensure_utc(df, ["prediction_time", "scheduled_departure", "target_time", "created_at"])
+
+    return df
 
 
 if __name__ == "__main__":

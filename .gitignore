@@ -12,3 +12,6 @@ data
 .env
 # Notebooks
 /notebooks/balder_ignore.ipynb
+
+# Model artifacts
+*.pkl
