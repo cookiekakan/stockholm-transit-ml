@@ -1,45 +1,64 @@
-"""Version 2.1 of the delay prediction model.
+"""Delay prediction model, trained on historical_features from Neon.
 
-Changes from v2 (this file):
-- Training data is now read via load_training_data() instead of
-  get_historical_features(). load_training_data() selects exactly the
-  columns needed (service_date, prediction_time, the MODEL_FEATURES
-  columns, and final_delay), already computed in the database, instead
-  of raw columns that then needed local preprocessing.
+Data access:
+- Training data comes from load_training_data() in src/storage/postgres.py.
+  That function selects exactly the columns needed for training directly
+  in SQL (service_date, prediction_time, the MODEL_FEATURES columns, and
+  final_delay), rather than pulling every raw column and preprocessing
+  them locally in this file.
 - Feature selection goes through get_model_features() in
-  src/features/build_features.py (MODEL_FEATURES), the same feature
-  list shared between training and live prediction, so feature
-  engineering cannot drift between the two.
-- Removed preprocess() / add_datetime_features() / DATETIME_COLUMNS
-  entirely. That logic decomposed target_time into
-  targ_hour/targ_weekday/targ_month and kept them as model features,
-  which is a data leakage bug: target_time only becomes known once the
-  trip has already arrived, at the same moment final_delay becomes
-  known. It also dropped stop_id/travel_direction/source/created_at by
-  hand; load_training_data() + get_model_features() make that
-  unnecessary since only MODEL_FEATURES columns are selected/used.
-- predict() rewritten to match: no more stop_id_categories, no more
-  raw datetime parsing. It expects a CSV that already has the
-  MODEL_FEATURES columns (current_delay, minutes_to_departure,
-  scheduled_hour, weekday, is_weekend, travel_direction_code).
+  src/features/build_features.py (MODEL_FEATURES). Training and live
+  prediction both import from that single list, so the two code paths
+  cannot drift apart on which columns count as model input.
 
-Kept unchanged from v2:
-- Chronological (time-based) train/test split at service_date (day)
-  level, oldest ~80% train / newest ~20% test, with row counts,
-  timestamp ranges, and the train_max <= test_min check printed and
-  verified at runtime.
+Train/test split:
+- Chronological (time-based) split at service_date (day) level: the
+  oldest ~80% of days are used for training, the newest ~20% for
+  testing. Splitting at day level, not row level, avoids leaking
+  same-day correlation (weather, traffic conditions) between train
+  and test.
+- Row counts, prediction_time ranges for both sets, and a runtime check
+  that the last train timestamp is not later than the first test
+  timestamp are printed and verified when train() runs.
 
-Known limitations (not fixed in this version):
-- Only ~21 days of historical data exist; the small test set means
-  evaluation metrics should be treated as indicative, not robust.
+Not included in this version:
+- No preprocess() / add_datetime_features() / DATETIME_COLUMNS step.
+  An earlier version decomposed target_time into targ_hour /
+  targ_weekday / targ_month and used those as model features. That is a
+  data leakage bug: target_time only becomes known once a trip has
+  already arrived, at the same moment final_delay becomes known, so it
+  cannot be a legitimate input feature. Restricting training to
+  MODEL_FEATURES columns via get_model_features() removes this risk by
+  construction rather than by manually dropping columns after the fact.
+- predict() takes a CSV that already has the MODEL_FEATURES columns
+  (current_delay, minutes_to_departure, scheduled_hour, weekday,
+  is_weekend, travel_direction_code). No stop_id category mapping and
+  no raw datetime parsing are needed, since those columns are not part
+  of MODEL_FEATURES.
+
+Known limitations:
+- Small historical data sets resulting in a small test set, so
+  evaluation metrics should be treated as indicative, not
+  robust.
 - load_training_data() reads the ENTIRE historical_features table on
   every call; no date filtering or pagination yet.
 """
 
+import sys
+from pathlib import Path
+
+from sklearn import metrics
+
+## Add project root to sys.path so src/ imports work when running this file directly.
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(PROJECT_ROOT))
+
 import pandas as pd
 import pickle
 import matplotlib.pyplot as plt
+import numpy as np
 
+from sklearn.metrics import mean_absolute_error, mean_squared_error
 from sklearn.ensemble import RandomForestRegressor
 
 from src.storage.postgres import load_training_data
@@ -50,9 +69,9 @@ from src.features.build_features import get_model_features
 # since it's simpler to reason about and
 # doesn't need as much tuning to avoid overfitting on a small sample.
 
-MODEL_PATH = "model_v2.pkl"
+MODEL_PATH = "model.pkl"
 
-
+## Training and prediction functions
 def time_based_split(df, train_fraction=0.8):
     """Split a DataFrame chronologically by service_date.
 
@@ -100,6 +119,7 @@ def train():
 
     print("Verified: last train timestamp is not later than first test timestamp.")
 
+    # Prepare training and test data
     x_train = get_model_features(train_df).values
     y_train = train_df['final_delay'].to_numpy()
 
@@ -114,8 +134,69 @@ def train():
 
     rf_model.fit(x_train, y_train)
 
+    # Evaluate model performance on the test set
+    test_score = rf_model.score(x_test, y_test)
+    print(f"Test R^2 score: {test_score:.4f}")
+
+    # Evaluate model performance using MAE and RMSE
     y_test_hat = rf_model.predict(x_test)
 
+    mae = mean_absolute_error(y_test, y_test_hat)
+    rmse = np.sqrt(mean_squared_error(y_test, y_test_hat))
+    print(f"Test MAE: {mae:.2f} minutes")
+    print(f"Test RMSE: {rmse:.2f} minutes")
+
+    # Naive baseline: predict final_delay = current_delay (no model at all).
+    # Shows how much the trained model actually adds beyond the single
+    # dominant feature identified in the feature importance analysis below.
+    baseline_mae = mean_absolute_error(y_test, test_df['current_delay'])
+    baseline_rmse = np.sqrt(mean_squared_error(y_test, test_df['current_delay']))
+    print(f"Baseline MAE (predict = current_delay): {baseline_mae:.2f} minutes")
+    print(f"Baseline RMSE (predict = current_delay): {baseline_rmse:.2f} minutes")
+
+    metrics = pd.DataFrame([{
+    "run_timestamp": pd.Timestamp.now(tz="UTC"),
+    "n_train": n_train,
+    "n_test": n_test,
+    "train_min": train_min,
+    "train_max": train_max,
+    "test_min": test_min,
+    "test_max": test_max,
+    "test_r2": test_score,
+    "test_mae": mae,
+    "test_rmse": rmse,
+    "baseline_mae": baseline_mae,
+    "baseline_rmse": baseline_rmse,
+    }])
+
+    metrics.to_csv("training_metrics.csv", index=False)
+    print("Training metrics saved to training_metrics.csv")
+
+    # Feature importance analysis
+    feature_names = get_model_features(train_df).columns
+    importances = rf_model.feature_importances_
+
+    feature_importance_df = pd.DataFrame({
+        'feature': feature_names,
+        'importance': importances
+        }).sort_values('importance', ascending=False)
+
+    print(feature_importance_df)
+
+    # Save feature importance to CSV and plot it
+    feature_importance_df.to_csv('feature_importance.csv', index=False)
+
+    fig, ax = plt.subplots(figsize=(8, 5))
+    ax.barh(feature_importance_df['feature'], feature_importance_df['importance'])
+    ax.set_xlabel('Importance')
+    ax.set_title('Feature Importance')
+    ax.invert_yaxis()  # Highest importance at the top
+    plt.tight_layout()
+    plt.savefig('feature_importance.png')
+
+    y_test_hat = rf_model.predict(x_test)
+
+    # Plot predicted vs actual final_delay values
     fig, ax = plt.subplots(figsize=(6, 6))
     ax.scatter(y_test, y_test_hat, alpha=0.5, edgecolor='k', linewidth=0.3)
 
@@ -133,6 +214,7 @@ def train():
     plt.tight_layout()
     plt.savefig('predicted_vs_actual.png')
 
+    # Save the trained model to disk
     with open(MODEL_PATH, 'wb') as f:
         pickle.dump({'model': rf_model}, f)
 
