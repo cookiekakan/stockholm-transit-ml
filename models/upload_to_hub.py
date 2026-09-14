@@ -1,13 +1,15 @@
 import os
 from dotenv import load_dotenv
 from huggingface_hub import HfApi, hf_hub_download
+from pathlib import Path
 
-load_dotenv()
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
 
-MODEL_PATH = "model.pkl"
+load_dotenv(PROJECT_ROOT / ".env")
+
+MODEL_PATH = PROJECT_ROOT/"models"/"model.pkl"
 REPO_ID = "oreponen/SL-transit-ML"
 PATH_IN_REPO = "model.pkl"
-
 
 def upload_model(model_path: str = MODEL_PATH, repo_id: str = REPO_ID, path_in_repo: str = PATH_IN_REPO):
     token = os.environ.get("HF_TOKEN")
@@ -30,6 +32,6 @@ def upload_model(model_path: str = MODEL_PATH, repo_id: str = REPO_ID, path_in_r
 if __name__ == "__main__":
     upload_model()
 
-#verify by download
-path = hf_hub_download(repo_id=REPO_ID, filename=PATH_IN_REPO)
-print(f"Verified: downloaded back to {path}")
+    #verify by download
+    path = hf_hub_download(repo_id=REPO_ID, filename=PATH_IN_REPO)
+    print(f"Verified: downloaded back to {path}")
