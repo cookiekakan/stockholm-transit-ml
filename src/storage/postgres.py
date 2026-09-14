@@ -320,6 +320,21 @@ def is_koda_day_finalized(service_date):
 # GMT instead of UTC (functionally identical, no offset difference) — cosmetic
 # difference from the previous pd.read_sql implementation.
 
+def _ensure_utc(df, datetime_columns):
+    """Force tz-aware datetime columns to be explicitly labeled UTC.
+
+    psycopg's cursor-based reads return timezone-aware timestamps that
+    are functionally UTC (zero offset) but may be labeled GMT instead
+    of UTC. Several other scripts in the pipeline hardcode an
+    assumption of UTC, so we normalize the label here rather than in
+    every caller.
+    """
+    df = df.copy()
+    for col in datetime_columns:
+        if col in df.columns:
+            df[col] = pd.to_datetime(df[col], utc=True)
+    return df
+
 def get_historical_features():
     """Read all rows from historical_features as a pandas DataFrame.
 
@@ -336,7 +351,10 @@ def get_historical_features():
                 raise RuntimeError("Query returned no column description.")
             columns = [desc[0] for desc in description]
 
-    return pd.DataFrame(rows, columns=columns)
+    df = pd.DataFrame(rows, columns=columns)
+    df = _ensure_utc(df, ["prediction_time", "scheduled_departure", "target_time", "created_at"])
+
+    return df
 
 
 def load_training_data():
@@ -360,11 +378,14 @@ def load_training_data():
             cur.execute(query)
             rows = cur.fetchall()
             description = cur.description
-            if description is None:
-                raise RuntimeError("Query returned no column description.")
-            columns = [desc[0] for desc in description]
 
-    return pd.DataFrame(rows, columns=columns)
+    if description is None:
+        raise RuntimeError("Query returned no column description.")
+    columns = [desc[0] for desc in description]
+
+    df = pd.DataFrame(rows, columns=columns)
+    df = _ensure_utc(df, ["prediction_time"])
+    return df
 
 
 if __name__ == "__main__":
