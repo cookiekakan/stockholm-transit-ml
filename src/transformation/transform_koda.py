@@ -147,7 +147,7 @@ def get_line_19_data(stops, routes, trips, stop_times, service_date):
     return line_19_trip_ids, metro_ragsved_stop_ids, schedule
 
 
-def transform_realtime(
+def transform_koda_realtime(
     line_19_trip_ids,
     ragsved_stop_ids,
     pb_dir
@@ -305,7 +305,7 @@ def main():
         f"{ragsved_stop_ids}"
     )
 
-    df = transform_realtime(
+    df = transform_koda_realtime(
         line_19_trip_ids,
         ragsved_stop_ids,
         pb_dir
