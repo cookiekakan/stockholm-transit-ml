@@ -1,5 +1,6 @@
 import pandas as pd
 from pathlib import Path
+from upload_to_hub import upload_model
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 METRICS_PATH = PROJECT_ROOT / "models" / "training_metrics.csv"
@@ -101,11 +102,6 @@ if __name__ == "__main__":
     feature_importance = load_feature_importance()
     card_text = generate_model_card_text(metrics, feature_importance)
     card_path = save_model_card(card_text)
-    print(card_text)
+    # Push the card to the Hugging Face repo
+    upload_model(model_path=card_path, path_in_repo="README.md")
 
-    # To push the card to the Hugging Face repo, reuse the existing upload
-    # function from upload_to_hub.py (it already takes model_path/path_in_repo
-    # as parameters, so no new upload logic is needed):
-    #
-    # from upload_to_hub import upload_model
-    # upload_model(model_path=card_path, path_in_repo="README.md")
