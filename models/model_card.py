@@ -1,23 +1,15 @@
-import pandas as pd
+import sys
 from pathlib import Path
-from upload_to_hub import upload_model
 
+## Add project root to sys.path so models/ imports work when this file is
+## imported from outside its own directory (e.g. from src/pipelines/).
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(PROJECT_ROOT))
+from models.read_metrics import load_training_metrics, load_feature_importance
+
 METRICS_PATH = PROJECT_ROOT / "models" / "training_metrics.csv"
 FEATURE_IMPORTANCE_PATH = PROJECT_ROOT / "models" / "feature_importance.csv"
 MODEL_CARD_PATH = PROJECT_ROOT / "models" / "README.md"
-
-
-def load_training_metrics():
-    """Read the single run row from training_metrics.csv as a dict."""
-    metrics_dict = pd.read_csv(METRICS_PATH).iloc[0].to_dict()
-    return metrics_dict
-
-
-def load_feature_importance():
-    """Read feature_importance.csv as a list of {'feature', 'importance'} dicts."""
-    return pd.read_csv(FEATURE_IMPORTANCE_PATH).to_dict(orient="records")
-
 
 def generate_model_card_text(metrics, feature_importance):
     """Build the Hugging Face model card markdown from training metrics and feature importances."""
@@ -49,8 +41,7 @@ trained on historical Trafiklab KoDa data for line 19 at Ragsved.
 
 - **Algorithm:** RandomForestRegressor (scikit-learn), 500 trees
 - **Task:** Regression -- predict `final_delay` from live/scheduling features
-- **Training data:** `historical_features` table (Trafiklab KoDa), loaded via
-  `load_training_data()` in `src/storage/postgres.py`
+- **Training data:** `historical_features` table (Trafiklab KoDa)
 - **Train/test split:** chronological by `service_date`, ~80% train / ~20% test
   (prevents same-day leakage)
 
@@ -79,7 +70,6 @@ trained on historical Trafiklab KoDa data for line 19 at Ragsved.
 
 ## Limitations
 
-- Small dataset at time of training
 - Does not yet clearly beat the naive baseline (predict = current_delay)
 - Covers only line 19 at Ragsved -- not validated on other stations/lines
 
@@ -96,12 +86,15 @@ def save_model_card(text, path=MODEL_CARD_PATH):
     print(f"Model card written to {path}")
     return path
 
-
-if __name__ == "__main__":
+def generate_model_card_md():
     metrics = load_training_metrics()
     feature_importance = load_feature_importance()
     card_text = generate_model_card_text(metrics, feature_importance)
     card_path = save_model_card(card_text)
-    # Push the card to the Hugging Face repo
-    upload_model(model_path=card_path, path_in_repo="README.md")
+    # upload_model(model_path=card_path, path_in_repo="README.md")
+
+
+if __name__ == "__main__":
+    generate_model_card_md()
+
 
