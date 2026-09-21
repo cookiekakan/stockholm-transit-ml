@@ -5,7 +5,6 @@ import pandas as pd
 import psycopg
 from dotenv import load_dotenv
 
-
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 
 load_dotenv(PROJECT_ROOT / ".env")
@@ -147,9 +146,8 @@ def create_tables():
     ON live_features(prediction_time DESC);
     """
 
-    with get_connection() as conn:
-        with conn.cursor() as cur:
-            cur.execute(sql)
+    with get_connection() as conn, conn.cursor() as cur:
+        cur.execute(sql)
 
     print("Database tables are ready.")
 
@@ -167,12 +165,11 @@ def create_ingestion_day(service_date):
         feature_rows = 0;
     """
 
-    with get_connection() as conn:
-        with conn.cursor() as cur:
-            cur.execute(
-                sql,
-                (service_date,),
-            )
+    with get_connection() as conn, conn.cursor() as cur:
+        cur.execute(
+            sql,
+            (service_date,),
+        )
 
 
 def upsert_koda_hour_status(
@@ -203,18 +200,17 @@ def upsert_koda_hour_status(
         updated_at = NOW();
     """
 
-    with get_connection() as conn:
-        with conn.cursor() as cur:
-            cur.execute(
-                sql,
-                (
-                    service_date,
-                    hour,
-                    status,
-                    silver_rows,
-                    error_message,
-                ),
-            )
+    with get_connection() as conn, conn.cursor() as cur:
+        cur.execute(
+            sql,
+            (
+                service_date,
+                hour,
+                status,
+                silver_rows,
+                error_message,
+            ),
+        )
 
 def replace_historical_features(df):
     if df.empty:
@@ -286,34 +282,33 @@ def replace_historical_features(df):
     );
     """
 
-    with get_connection() as conn:
-        with conn.cursor() as cur:
-            cur.execute(
-                """
+    with get_connection() as conn, conn.cursor() as cur:
+        cur.execute(
+            """
                 DELETE FROM historical_features
                 WHERE service_date = %s;
                 """,
-                (service_date,),
-            )
+            (service_date,),
+        )
 
-            cur.executemany(
-                insert_sql,
-                rows,
-            )
+        cur.executemany(
+            insert_sql,
+            rows,
+        )
 
-            cur.execute(
-                """
+        cur.execute(
+            """
                 UPDATE koda_ingestion_days
                 SET
                     features_loaded = TRUE,
                     feature_rows = %s
                 WHERE service_date = %s;
                 """,
-                (
-                    len(rows),
-                    service_date,
-                ),
-            )
+            (
+                len(rows),
+                service_date,
+            ),
+        )
 
     print(
         f"Replaced historical features for "
@@ -396,24 +391,23 @@ def insert_live_features(df):
 
     feature_ids = []
 
-    with get_connection() as conn:
-        with conn.cursor() as cur:
-            for row in rows:
-                cur.execute(
-                    sql,
-                    row,
+    with get_connection() as conn, conn.cursor() as cur:
+        for row in rows:
+            cur.execute(
+                sql,
+                row,
+            )
+
+            result = cur.fetchone()
+
+            if result is None:
+                raise RuntimeError(
+                    "Database did not return feature_id."
                 )
 
-                result = cur.fetchone()
-
-                if result is None:
-                    raise RuntimeError(
-                        "Database did not return feature_id."
-                    )
-
-                feature_ids.append(
-                    result[0]
-                )
+            feature_ids.append(
+                result[0]
+            )
 
     print(
         f"Stored {len(feature_ids)} live feature rows."
@@ -441,14 +435,13 @@ def is_koda_day_finalized(service_date):
         );
         """
 
-    with get_connection() as conn:
-        with conn.cursor() as cur:
-            cur.execute(
-                sql,
-                (service_date,),
-            )
+    with get_connection() as conn, conn.cursor() as cur:
+        cur.execute(
+            sql,
+            (service_date,),
+        )
 
-            result = cur.fetchone()
+        result = cur.fetchone()
 
     if result is None:
         return False
@@ -483,11 +476,10 @@ def load_training_data():
         ORDER BY service_date, prediction_time;
     """
 
-    with get_connection() as conn:
-        with conn.cursor() as cur:
-            cur.execute(query)
-            rows = cur.fetchall()
-            description = cur.description
+    with get_connection() as conn, conn.cursor() as cur:
+        cur.execute(query)
+        rows = cur.fetchall()
+        description = cur.description
 
     if description is None:
         raise RuntimeError("Query returned no column description.")
@@ -506,14 +498,13 @@ def get_historical_features():
     """
     query = "SELECT * FROM historical_features;"
 
-    with get_connection() as conn:
-        with conn.cursor() as cur:
-            cur.execute(query)
-            rows = cur.fetchall()
-            description = cur.description
-            if description is None:
-                raise RuntimeError("Query returned no column description.")
-            columns = [desc[0] for desc in description]
+    with get_connection() as conn, conn.cursor() as cur:
+        cur.execute(query)
+        rows = cur.fetchall()
+        description = cur.description
+        if description is None:
+            raise RuntimeError("Query returned no column description.")
+        columns = [desc[0] for desc in description]
 
     df = pd.DataFrame(rows, columns=columns)
     df = _ensure_utc(df, ["prediction_time", "scheduled_departure", "target_time", "created_at"])

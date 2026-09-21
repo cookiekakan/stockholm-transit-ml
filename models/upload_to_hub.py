@@ -1,7 +1,8 @@
 import os
+from pathlib import Path
+
 from dotenv import load_dotenv
 from huggingface_hub import HfApi, hf_hub_download
-from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 

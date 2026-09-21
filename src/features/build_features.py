@@ -1,6 +1,5 @@
 import pandas as pd
 
-
 PREDICTION_MINUTES = 5.0
 PREDICTION_TOLERANCE_MINUTES = 0.5
 

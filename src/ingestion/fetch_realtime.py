@@ -1,9 +1,11 @@
-import json, logging, os, requests
-from datetime import datetime, timezone
+import json
+import logging
+import os
+from datetime import UTC, datetime
 from pathlib import Path
 
+import requests
 from dotenv import load_dotenv
-
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 
@@ -49,7 +51,7 @@ def fetch_realtime():
     data = response.json()
 
     ingested_at = datetime.now(
-        timezone.utc
+        UTC
     )
 
     ingestion_record = {

@@ -3,7 +3,6 @@ from pathlib import Path
 
 import pandas as pd
 
-
 SILVER_DIR = Path("data/silver/koda")
 OUTPUT_DIR = Path("data/gold/training")
 

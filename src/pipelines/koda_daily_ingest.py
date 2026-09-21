@@ -1,7 +1,8 @@
-from datetime import date, timedelta
+import subprocess
+import sys
+from datetime import datetime, timedelta
 from pathlib import Path
-import subprocess, sys
-
+from zoneinfo import ZoneInfo
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 
@@ -30,13 +31,15 @@ def run_script(script, *args):
 
 
 def main():
-    today = date.today()
+    today = datetime.now(
+        ZoneInfo("Europe/Stockholm")
+        ).date()
 
     start_date = today - timedelta(days=2)
     end_date = today - timedelta(days=1)
 
-    start_str = start_date.strftime("%Y-%m-%d")
-    end_str = end_date.strftime("%Y-%m-%d")
+    start_str = start_date.isoformat()
+    end_str = end_date.isoformat()
 
     run_script(
         RANGE_SCRIPT,

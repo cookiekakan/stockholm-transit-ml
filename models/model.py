@@ -5,10 +5,10 @@
 - No feature engineering (beyond datetime decomposition)
 '''
 
-import pandas as pd
 import pickle
-import matplotlib.pyplot as plt
 
+import matplotlib.pyplot as plt
+import pandas as pd
 from sklearn.ensemble import RandomForestRegressor
 from sklearn.model_selection import train_test_split
 
@@ -100,7 +100,7 @@ def train():
 
     y_test_hat = rf_model.predict(x_test)
 
-    fig, ax = plt.subplots(figsize=(6, 6))
+    _, ax = plt.subplots(figsize=(6, 6))
     ax.scatter(y_test, y_test_hat, alpha=0.5, edgecolor='k', linewidth=0.3)
 
     # y = x reference line

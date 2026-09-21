@@ -1,7 +1,6 @@
 import numpy as np
 import pandas as pd
 
-
 REQUIRED_COLUMNS = [
     "trip_id",
     "stop_id",
