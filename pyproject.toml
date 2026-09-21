@@ -6,6 +6,7 @@ readme = "README.md"
 requires-python = ">=3.14"
 dependencies = [
     "gtfs-realtime-bindings>=2.2.0",
+    "huggingface-hub>=1.31.0",
     "pandas>=3.0.5",
     "psycopg[binary]>=3.3.5",
     "py7zr>=1.1.3",
