@@ -44,6 +44,11 @@ from src.storage.postgres import load_training_data
 
 # Model file path
 MODEL_PATH = PROJECT_ROOT / "models" / "model.pkl"
+METRICS_PATH = PROJECT_ROOT / "models" / "training_metrics.csv"
+FEATURE_IMPORTANCE_CSV_PATH = PROJECT_ROOT / "models" / "feature_importance.csv"
+FEATURE_IMPORTANCE_PNG_PATH = PROJECT_ROOT / "models" / "feature_importance.png"
+PREDICTED_VS_ACTUAL_PATH = PROJECT_ROOT / "models" / "predicted_vs_actual.png"
+
 
 # Training and prediction functions
 def time_based_split(df, train_fraction=0.8):
@@ -143,8 +148,8 @@ def train():
     "baseline_rmse": baseline_rmse,
     }])
 
-    metrics.to_csv("training_metrics.csv", index=False)
-    print("Training metrics saved to training_metrics.csv")
+    metrics.to_csv(METRICS_PATH, index=False)
+    print(f"Training metrics saved to {METRICS_PATH}")
 
     # Feature importance analysis
     feature_names = get_model_features(train_df).columns
@@ -158,7 +163,8 @@ def train():
     print(feature_importance_df)
 
     # Save feature importance to CSV and plot it
-    feature_importance_df.to_csv('feature_importance.csv', index=False)
+    feature_importance_df.to_csv(FEATURE_IMPORTANCE_CSV_PATH, index=False)
+    print(f"Feature importance saved to {FEATURE_IMPORTANCE_CSV_PATH}")
 
     _, ax = plt.subplots(figsize=(8, 5))
     ax.barh(feature_importance_df['feature'], feature_importance_df['importance'])
@@ -166,7 +172,7 @@ def train():
     ax.set_title('Feature Importance')
     ax.invert_yaxis()  # Highest importance at the top
     plt.tight_layout()
-    plt.savefig('feature_importance.png')
+    plt.savefig(FEATURE_IMPORTANCE_PNG_PATH)
 
     y_test_hat = rf_model.predict(x_test)
 
@@ -186,7 +192,8 @@ def train():
     ax.set_aspect('equal', adjustable='box')
 
     plt.tight_layout()
-    plt.savefig('predicted_vs_actual.png')
+    plt.savefig(PREDICTED_VS_ACTUAL_PATH)
+    print(f"Model visuals saved to {FEATURE_IMPORTANCE_PNG_PATH} & {PREDICTED_VS_ACTUAL_PATH}")
 
     # Save the trained model to disk
     with open(MODEL_PATH, 'wb') as f:
