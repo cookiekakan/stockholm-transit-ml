@@ -12,7 +12,6 @@ sys.path.insert(0, str(PROJECT_ROOT))
 
 from models.read_metrics import load_training_metrics
 
-
 load_dotenv(PROJECT_ROOT / ".env")
 
 MODEL_PATH = PROJECT_ROOT/"models"/"model.pkl"
@@ -38,7 +37,7 @@ def is_new_model_better(new_metrics, previous_metrics):
     if new_mae <= previous_mae:
         return True
     else:
-        return False
+        return 'new_mae <= previous_mae'
 
 
 def upload_model(model_path: str = MODEL_PATH, repo_id: str = REPO_ID, path_in_repo: str = PATH_IN_REPO):
@@ -67,8 +66,7 @@ def upload_model_if_better():
         upload_model(model_path = METRICS_PATH, path_in_repo= METRICS_IN_REPO) #Upload the metrics csv file for the model
         upload_model(model_path = MODEL_CARD_PATH, path_in_repo="README.md")
     else: 
-        print(f'Previous MAE is lower, the new model is not uploaded tp HF')
-    return None
+        print('Previous MAE is lower, the new model is not uploaded tp HF')
 
 if __name__ == "__main__":
 

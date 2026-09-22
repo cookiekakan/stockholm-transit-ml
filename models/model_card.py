@@ -5,7 +5,7 @@ from pathlib import Path
 ## imported from outside its own directory (e.g. from src/pipelines/).
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PROJECT_ROOT))
-from models.read_metrics import load_training_metrics, load_feature_importance
+from models.read_metrics import load_feature_importance, load_training_metrics
 
 METRICS_PATH = PROJECT_ROOT / "models" / "training_metrics.csv"
 FEATURE_IMPORTANCE_PATH = PROJECT_ROOT / "models" / "feature_importance.csv"
@@ -90,7 +90,7 @@ def generate_model_card_md():
     metrics = load_training_metrics()
     feature_importance = load_feature_importance()
     card_text = generate_model_card_text(metrics, feature_importance)
-    card_path = save_model_card(card_text)
+    save_model_card(card_text)
     # upload_model(model_path=card_path, path_in_repo="README.md")
 
 
