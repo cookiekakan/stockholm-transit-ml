@@ -1,5 +1,9 @@
-import os, time, argparse, requests
+import argparse
+import os
+import time
 from pathlib import Path
+
+import requests
 from dotenv import load_dotenv
 
 MAX_RETRIES = 5

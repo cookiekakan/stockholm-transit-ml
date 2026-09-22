@@ -1,6 +1,8 @@
-import argparse, subprocess, py7zr, shutil
+import argparse
+import shutil
 from pathlib import Path
 
+import py7zr
 
 RAW_DIR = Path("data/raw/koda")
 UNPACKED_DIR = RAW_DIR / "unpacked"

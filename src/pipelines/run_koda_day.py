@@ -1,6 +1,12 @@
-import argparse, subprocess, sys, shutil, zipfile, pandas as pd
-from datetime import datetime
+import argparse
+import shutil
+import subprocess
+import sys
+import zipfile
+from datetime import date
 from pathlib import Path
+
+import pandas as pd
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 
@@ -31,7 +37,7 @@ RETRY_WAIT_SECONDS = 30
 
 def valid_date(value):
     try:
-        datetime.strptime(value, "%Y-%m-%d")
+        date.fromisoformat(value)
     except ValueError:
         raise argparse.ArgumentTypeError(
             "Date must use YYYY-MM-DD format"

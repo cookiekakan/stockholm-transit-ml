@@ -6,7 +6,6 @@ from zoneinfo import ZoneInfo
 import pandas as pd
 from google.transit import gtfs_realtime_pb2
 
-
 OUTPUT_DIR = Path("data/silver/koda")
 
 

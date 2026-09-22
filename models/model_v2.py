@@ -22,22 +22,20 @@ reads the full table, no date filtering/pagination yet.
 import sys
 from pathlib import Path
 
-from sklearn import metrics
-
 ## Add project root to sys.path so src/ imports work when running this file directly.
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PROJECT_ROOT))
 
-import pandas as pd
 import pickle
+
 import matplotlib.pyplot as plt
 import numpy as np
-
-from sklearn.metrics import mean_absolute_error, mean_squared_error
+import pandas as pd
 from sklearn.ensemble import RandomForestRegressor
+from sklearn.metrics import mean_absolute_error, mean_squared_error
 
-from src.storage.postgres import load_training_data
 from src.features.build_features import get_model_features
+from src.storage.postgres import load_training_data
 
 # NOTE: LightGBM and XGBoost can be considered with a larger dataset.
 # For this smaller dataset, Random Forest is used instead,
@@ -168,7 +166,7 @@ def train():
     feature_importance_df.to_csv(FEATURE_IMPORTANCE_CSV_PATH, index=False)
     print(f"Feature importance saved to {FEATURE_IMPORTANCE_CSV_PATH}")
 
-    fig, ax = plt.subplots(figsize=(8, 5))
+    _, ax = plt.subplots(figsize=(8, 5))
     ax.barh(feature_importance_df['feature'], feature_importance_df['importance'])
     ax.set_xlabel('Importance')
     ax.set_title('Feature Importance')
@@ -179,7 +177,7 @@ def train():
     y_test_hat = rf_model.predict(x_test)
 
     # Plot predicted vs actual final_delay values
-    fig, ax = plt.subplots(figsize=(6, 6))
+    _, ax = plt.subplots(figsize=(6, 6))
     ax.scatter(y_test, y_test_hat, alpha=0.5, edgecolor='k', linewidth=0.3)
 
     lims = (min(y_test.min(), y_test_hat.min()), max(y_test.max(), y_test_hat.max()))

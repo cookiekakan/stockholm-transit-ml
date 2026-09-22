@@ -1,8 +1,8 @@
-import sys, time
+import sys
+import time
 from pathlib import Path
 
 import pandas as pd
-
 
 RETRY_WAIT_SECONDS = 30
 MAX_WAIT_SECONDS = 6 * 60

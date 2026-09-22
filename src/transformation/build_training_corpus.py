@@ -1,9 +1,8 @@
 import argparse
-from datetime import datetime, timedelta
+from datetime import date, timedelta
 from pathlib import Path
 
 import pandas as pd
-
 
 GOLD_DIR = Path("data/gold/training")
 DATASET_DIR = GOLD_DIR / "datasets"
@@ -11,7 +10,7 @@ DATASET_DIR = GOLD_DIR / "datasets"
 
 def valid_date(value):
     try:
-        datetime.strptime(value, "%Y-%m-%d")
+        date.fromisoformat(value)
     except ValueError:
         raise argparse.ArgumentTypeError(
             "Date must use YYYY-MM-DD format"
@@ -41,8 +40,8 @@ def parse_args():
 
 
 def get_dates(start_date, end_date):
-    start = datetime.strptime(start_date, "%Y-%m-%d")
-    end = datetime.strptime(end_date, "%Y-%m-%d")
+    start = date.fromisoformat(start_date)
+    end = date.fromisoformat(end_date)
 
     if start > end:
         raise ValueError(
@@ -91,8 +90,8 @@ def main():
 
     dfs = []
 
-    for date in dates:
-        df = load_daily_dataset(date)
+    for service_date in dates:
+        df = load_daily_dataset(service_date)
 
         print(
             f"{date}: "

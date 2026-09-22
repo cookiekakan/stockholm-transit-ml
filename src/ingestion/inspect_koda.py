@@ -2,7 +2,6 @@ from pathlib import Path
 
 from google.transit import gtfs_realtime_pb2
 
-
 PB_DIR = Path(
     "data/raw/koda/unpacked/2026-08-20_08/"
     "sl/TripUpdates/2026/08/20/08"

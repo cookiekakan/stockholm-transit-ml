@@ -1,5 +1,7 @@
-import argparse, subprocess, sys
-from datetime import datetime, timedelta
+import argparse
+import subprocess
+import sys
+from datetime import date, timedelta
 from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
@@ -24,9 +26,8 @@ LOAD_FEATURES_SCRIPT = (
 
 def valid_date(value):
     try:
-        return datetime.strptime(
+        return date.fromisoformat(
             value,
-            "%Y-%m-%d",
         )
     except ValueError:
         raise argparse.ArgumentTypeError(

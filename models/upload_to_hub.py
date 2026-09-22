@@ -1,13 +1,15 @@
 import os
 import sys
+from pathlib import Path
+
 import pandas as pd
 from dotenv import load_dotenv
 from huggingface_hub import HfApi, hf_hub_download
 from huggingface_hub.errors import EntryNotFoundError
-from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PROJECT_ROOT))
+
 from models.read_metrics import load_training_metrics
 
 

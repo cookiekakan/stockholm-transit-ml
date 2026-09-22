@@ -4,7 +4,6 @@ from pathlib import Path
 
 import pandas as pd
 
-
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 
 # Makes imports from src/... work when this file is executed directly.
@@ -12,14 +11,12 @@ sys.path.insert(0, str(PROJECT_ROOT))
 
 
 from src.features.build_features import (
-    build_koda_features,
     add_model_features,
+    build_koda_features,
 )
-
 from src.features.validate_features import (
     validate_features,
 )
-
 from src.storage.postgres import (
     replace_historical_features,
 )
