@@ -1,12 +1,11 @@
 import os
+import pickle
 from pathlib import Path
 
+from dotenv import load_dotenv
 from fastapi import FastAPI
 from huggingface_hub import hf_hub_download
 from pydantic import BaseModel
-import pickle
-
-from dotenv import load_dotenv
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 load_dotenv(PROJECT_ROOT / ".env")
