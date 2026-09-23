@@ -1,7 +1,6 @@
 import os
 import sys
 from pathlib import Path
-import logging
 
 import pandas as pd
 from dotenv import load_dotenv
@@ -67,7 +66,7 @@ def upload_model_if_better():
         upload_model(model_path = METRICS_PATH, path_in_repo= METRICS_IN_REPO) #Upload the metrics csv file for the model
         upload_model(model_path = MODEL_CARD_PATH, path_in_repo="README.md")
     else: 
-        print('Previous MAE is lower, the new model is not uploaded tp HF')
+        print('Previous MAE is lower, the new model is not uploaded to HF')
 
 if __name__ == "__main__":
 
