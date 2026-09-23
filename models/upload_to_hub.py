@@ -1,6 +1,7 @@
 import os
 import sys
 from pathlib import Path
+import logging
 
 import pandas as pd
 from dotenv import load_dotenv
@@ -34,10 +35,10 @@ def is_new_model_better(new_metrics, previous_metrics):
         return True
     new_mae = new_metrics['test_mae']
     previous_mae = previous_metrics['test_mae']
-    if new_mae <= previous_mae:
+    if new_mae < previous_mae: #we should only accept lower mae
         return True
     else:
-        return 'new_mae <= previous_mae'
+        return False
 
 
 def upload_model(model_path: str = MODEL_PATH, repo_id: str = REPO_ID, path_in_repo: str = PATH_IN_REPO):
