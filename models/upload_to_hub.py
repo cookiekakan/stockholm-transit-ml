@@ -62,13 +62,13 @@ def upload_model_if_better():
         upload_model() #Upload the new model
         upload_model(model_path = METRICS_PATH, path_in_repo= METRICS_IN_REPO) #Upload the metrics csv file for the model
         upload_model(model_path = MODEL_CARD_PATH, path_in_repo="README.md")
-    else: 
-        print('Previous MAE is lower, the new model is not uploaded to HF')
+    return new_is_better
 
 if __name__ == "__main__":
 
-    upload_model_if_better()
+    uploaded = upload_model_if_better()
 
-    #verify by download
-    path = hf_hub_download(repo_id=REPO_ID, filename=PATH_IN_REPO)
-    print(f"Verified: downloaded back to {path}")
+    if uploaded:
+        #verify by download
+        path = hf_hub_download(repo_id=REPO_ID, filename=PATH_IN_REPO)
+        print(f"Verified: downloaded back to {path}")
