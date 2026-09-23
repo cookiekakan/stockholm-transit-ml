@@ -34,10 +34,7 @@ def is_new_model_better(new_metrics, previous_metrics):
         return True
     new_mae = new_metrics['test_mae']
     previous_mae = previous_metrics['test_mae']
-    if new_mae < previous_mae: #we should only accept lower mae
-        return True
-    else:
-        return False
+    return new_mae < previous_mae
 
 
 def upload_model(model_path: str = MODEL_PATH, repo_id: str = REPO_ID, path_in_repo: str = PATH_IN_REPO):
