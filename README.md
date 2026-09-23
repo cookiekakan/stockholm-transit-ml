@@ -495,6 +495,32 @@ To run a script that loads the model, use `uv run`:
 ```bash
 uv run python models/model_version.py
 ```
+---
+## Start the app
+
+From terminal:
+
+```bash
+uv run uvicorn src.api.app:app --reload
+```
+
+## Example schema
+
+current_delay: float
+minutes_to_departure: float
+scheduled_hour: int
+weekday: int
+travel_direction_code: int
+is_weekend: int
+
+## Endpoints
+GET /health
+POST /predict
+
+
+### Requirements
+HF_TOKEN in .env file
+
 
 ---
 
