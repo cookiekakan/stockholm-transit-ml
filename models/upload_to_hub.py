@@ -34,10 +34,7 @@ def is_new_model_better(new_metrics, previous_metrics):
         return True
     new_mae = new_metrics['test_mae']
     previous_mae = previous_metrics['test_mae']
-    if new_mae <= previous_mae:
-        return True
-    else:
-        return 'new_mae <= previous_mae'
+    return new_mae < previous_mae
 
 
 def upload_model(model_path: str = MODEL_PATH, repo_id: str = REPO_ID, path_in_repo: str = PATH_IN_REPO):
@@ -65,13 +62,13 @@ def upload_model_if_better():
         upload_model() #Upload the new model
         upload_model(model_path = METRICS_PATH, path_in_repo= METRICS_IN_REPO) #Upload the metrics csv file for the model
         upload_model(model_path = MODEL_CARD_PATH, path_in_repo="README.md")
-    else: 
-        print('Previous MAE is lower, the new model is not uploaded tp HF')
+    return new_is_better
 
 if __name__ == "__main__":
 
-    upload_model_if_better()
+    uploaded = upload_model_if_better()
 
-    #verify by download
-    path = hf_hub_download(repo_id=REPO_ID, filename=PATH_IN_REPO)
-    print(f"Verified: downloaded back to {path}")
+    if uploaded:
+        #verify by download
+        path = hf_hub_download(repo_id=REPO_ID, filename=PATH_IN_REPO)
+        print(f"Verified: downloaded back to {path}")
