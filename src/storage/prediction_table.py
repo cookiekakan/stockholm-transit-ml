@@ -1,0 +1,33 @@
+import sys
+from pathlib import Path
+
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(PROJECT_ROOT))
+
+from src.storage.postgres import get_connection
+
+
+def create_table():
+    sql = """
+    CREATE TABLE IF NOT EXISTS saved_predictions (
+        prediction_id BIGSERIAL PRIMARY KEY,
+        model_version TEXT,
+        predicted_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        trip_id TEXT NOT NULL,
+        current_delay DOUBLE PRECISION NOT NULL,
+        minutes_to_departure DOUBLE PRECISION NOT NULL,
+        scheduled_hour INTEGER NOT NULL,
+        weekday INTEGER NOT NULL,
+        is_weekend INTEGER NOT NULL,
+        travel_direction_code INTEGER NOT NULL,
+        predicted_delay DOUBLE PRECISION NOT NULL
+        )
+    """
+
+    with get_connection() as conn, conn.cursor() as cur:
+        cur.execute(sql)
+    print('Prediction table is ready')
+
+
+if __name__ == "__main__":
+    create_table()
