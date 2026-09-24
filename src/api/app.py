@@ -11,6 +11,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 load_dotenv(PROJECT_ROOT / ".env")
 
 from src.features.build_features import MODEL_FEATURES
+# from src.storage.prediction_table.py import insert_predictions
 
 app = FastAPI(title="SL prediction API")
 
@@ -26,12 +27,14 @@ REPO_ID = "oreponen/SL-transit-ML"
 MODEL_FILENAME = "model.pkl"
 
 class PredictRequest(BaseModel):
+    trip_id: str
     current_delay: float
     minutes_to_departure: float
     scheduled_hour: int
     weekday: int
-    travel_direction_code: int
     is_weekend: int
+    travel_direction_code: int
+    
 
 @app.on_event("startup")
 def load_model():
@@ -42,7 +45,6 @@ def load_model():
     with open(model_path, "rb") as f:
         loaded = pickle.load(f)
     model = loaded["model"]
-    print(f'The loaded model is version {model_version}')
 
 
 @app.get("/health")
@@ -58,5 +60,7 @@ def predict(request: PredictRequest):
     prediction = model.predict([features])
 
     result = float(prediction[0])
+
+    # insert_prediction(trip_id, features, predicted_delay, model_version)
 
     return {"prediction": result}
