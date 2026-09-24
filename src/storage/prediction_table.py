@@ -29,5 +29,37 @@ def create_table():
     print('Prediction table is ready')
 
 
+def insert_prediction(trip_id, features, predicted_delay, model_version):
+    sql = """
+    INSERT INTO saved_predictions (
+        model_version,
+        trip_id,
+        current_delay,
+        minutes_to_departure,
+        scheduled_hour,
+        weekday,
+        is_weekend,
+        travel_direction_code,
+        predicted_delay
+    )
+    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+    """
+    values = (
+        model_version,
+        trip_id,
+        features["current_delay"],
+        features["minutes_to_departure"],
+        features["scheduled_hour"],
+        features["weekday"],
+        features["is_weekend"],
+        features["travel_direction_code"],
+        predicted_delay,
+    )
+
+    with get_connection() as conn, conn.cursor() as cur:
+        cur.execute(sql, values)
+
+
+
 if __name__ == "__main__":
     create_table()

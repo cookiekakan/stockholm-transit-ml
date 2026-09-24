@@ -4,14 +4,14 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 from fastapi import FastAPI
-from huggingface_hub import hf_hub_download, HfApi
+from huggingface_hub import HfApi, hf_hub_download
 from pydantic import BaseModel
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 load_dotenv(PROJECT_ROOT / ".env")
 
 from src.features.build_features import MODEL_FEATURES
-# from src.storage.prediction_table.py import insert_predictions
+from src.storage.prediction_table import insert_prediction
 
 app = FastAPI(title="SL prediction API")
 
@@ -61,6 +61,11 @@ def predict(request: PredictRequest):
 
     result = float(prediction[0])
 
-    # insert_prediction(trip_id, features, predicted_delay, model_version)
+    insert_prediction(
+        trip_id=data["trip_id"],
+        features=data,
+        predicted_delay=result,
+        model_version=model_version,
+    )
 
     return {"prediction": result}
