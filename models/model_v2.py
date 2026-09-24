@@ -8,7 +8,7 @@
   real future prediction.
 - Evaluation: R^2, MAE, RMSE, plus a naive baseline (predict = current_delay).
   Current result: the trained model does not yet clearly beat the
-  baseline (MAE ~19.6 vs ~19.5 min) -- an open problem, not solved.
+  baseline (MAE ~19.6 vs ~19.5 sec) -- an open problem, not solved.
 - Feature importance: current_delay dominates (~86%); other features
   contribute little with the current ~21 days of data.
 - Artifacts: models/model.pkl (gitignored, ~110+ MB; long-term versioning
@@ -122,16 +122,16 @@ def train():
 
     mae = mean_absolute_error(y_test, y_test_hat)
     rmse = np.sqrt(mean_squared_error(y_test, y_test_hat))
-    print(f"Test MAE: {mae:.2f} minutes")
-    print(f"Test RMSE: {rmse:.2f} minutes")
+    print(f"Test MAE: {mae:.2f} seconds")
+    print(f"Test RMSE: {rmse:.2f} seconds")
 
     # Naive baseline: predict final_delay = current_delay (no model at all).
     # Shows how much the trained model actually adds beyond the single
     # dominant feature identified in the feature importance analysis below.
     baseline_mae = mean_absolute_error(y_test, test_df['current_delay'])
     baseline_rmse = np.sqrt(mean_squared_error(y_test, test_df['current_delay']))
-    print(f"Baseline MAE (predict = current_delay): {baseline_mae:.2f} minutes")
-    print(f"Baseline RMSE (predict = current_delay): {baseline_rmse:.2f} minutes")
+    print(f"Baseline MAE (predict = current_delay): {baseline_mae:.2f} seconds")
+    print(f"Baseline RMSE (predict = current_delay): {baseline_rmse:.2f} seconds")
 
     metrics = pd.DataFrame([{
     "run_timestamp": pd.Timestamp.now(tz="UTC"),

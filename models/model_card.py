@@ -58,8 +58,8 @@ trained on historical Trafiklab KoDa data for line 19 at Ragsved.
 
 | Metric | Model | Baseline (predict = current_delay) |
 |---|---|---|
-| MAE | {metrics['test_mae']:.2f} | {metrics['baseline_mae']:.2f} |
-| RMSE | {metrics['test_rmse']:.2f} | {metrics['baseline_rmse']:.2f} |
+| MAE (seconds) | {metrics['test_mae']:.2f} | {metrics['baseline_mae']:.2f} |
+| RMSE (seconds) | {metrics['test_rmse']:.2f} | {metrics['baseline_rmse']:.2f} |
 | R^2 | {metrics['test_r2']:.4f} | -- |
 
 ## Feature importance
