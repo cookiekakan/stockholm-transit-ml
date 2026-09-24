@@ -122,16 +122,16 @@ def train():
 
     mae = mean_absolute_error(y_test, y_test_hat)
     rmse = np.sqrt(mean_squared_error(y_test, y_test_hat))
-    print(f"Test MAE: {mae:.2f} minutes")
-    print(f"Test RMSE: {rmse:.2f} minutes")
+    print(f"Test MAE: {mae:.2f} seconds")
+    print(f"Test RMSE: {rmse:.2f} seconds")
 
     # Naive baseline: predict final_delay = current_delay (no model at all).
     # Shows how much the trained model actually adds beyond the single
     # dominant feature identified in the feature importance analysis below.
     baseline_mae = mean_absolute_error(y_test, test_df['current_delay'])
     baseline_rmse = np.sqrt(mean_squared_error(y_test, test_df['current_delay']))
-    print(f"Baseline MAE (predict = current_delay): {baseline_mae:.2f} minutes")
-    print(f"Baseline RMSE (predict = current_delay): {baseline_rmse:.2f} minutes")
+    print(f"Baseline MAE (predict = current_delay): {baseline_mae:.2f} seconds")
+    print(f"Baseline RMSE (predict = current_delay): {baseline_rmse:.2f} seconds")
 
     metrics = pd.DataFrame([{
     "run_timestamp": pd.Timestamp.now(tz="UTC"),

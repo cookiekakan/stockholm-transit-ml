@@ -17,3 +17,4 @@ data
 *.pkl
 models/*.csv
 models/*.png
+models/README.md
