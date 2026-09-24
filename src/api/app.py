@@ -4,7 +4,7 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 from fastapi import FastAPI
-from huggingface_hub import hf_hub_download
+from huggingface_hub import hf_hub_download, HfApi
 from pydantic import BaseModel
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
@@ -15,6 +15,7 @@ from src.features.build_features import MODEL_FEATURES
 app = FastAPI(title="SL prediction API")
 
 model = None
+model_version = None
 
 token = os.environ.get("HF_TOKEN")
 if not token:
@@ -34,11 +35,14 @@ class PredictRequest(BaseModel):
 
 @app.on_event("startup")
 def load_model():
-    global model
-    model_path = hf_hub_download(repo_id=REPO_ID, filename=MODEL_FILENAME, token=token)
+    global model, model_version
+    info = HfApi(token=token).model_info(REPO_ID)
+    model_version = info.sha
+    model_path = hf_hub_download(repo_id=REPO_ID, filename=MODEL_FILENAME, token=token, revision=model_version)
     with open(model_path, "rb") as f:
         loaded = pickle.load(f)
     model = loaded["model"]
+    print(f'The loaded model is version {model_version}')
 
 
 @app.get("/health")
