@@ -8,7 +8,7 @@
   real future prediction.
 - Evaluation: R^2, MAE, RMSE, plus a naive baseline (predict = current_delay).
   Current result: the trained model does not yet clearly beat the
-  baseline (MAE ~19.6 vs ~19.5 min) -- an open problem, not solved.
+  baseline (MAE ~19.6 vs ~19.5 sec) -- an open problem, not solved.
 - Feature importance: current_delay dominates (~86%); other features
   contribute little with the current ~21 days of data.
 - Artifacts: models/model.pkl (gitignored, ~110+ MB; long-term versioning
