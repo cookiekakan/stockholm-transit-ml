@@ -10,6 +10,8 @@ from pydantic import BaseModel
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 load_dotenv(PROJECT_ROOT / ".env")
 
+from src.features.build_features import MODEL_FEATURES
+
 app = FastAPI(title="SL prediction API")
 
 model = None
@@ -47,14 +49,7 @@ def health():
 def predict(request: PredictRequest):
     data = request.model_dump()
 
-    features = [
-        data["current_delay"],
-        data["minutes_to_departure"],
-        data["scheduled_hour"],
-        data["weekday"],
-        data["travel_direction_code"],
-        data["is_weekend"]
-    ]
+    features = [data[name] for name in MODEL_FEATURES]
 
     prediction = model.predict([features])
 
