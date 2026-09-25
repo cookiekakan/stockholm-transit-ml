@@ -1,30 +1,46 @@
+import asyncio
 import os
 import pickle
+from contextlib import asynccontextmanager
 from pathlib import Path
 
 from dotenv import load_dotenv
-from fastapi import FastAPI
-from huggingface_hub import HfApi, hf_hub_download
+from fastapi import FastAPI, HTTPException
+from huggingface_hub import hf_hub_download
 from pydantic import BaseModel
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 load_dotenv(PROJECT_ROOT / ".env")
 
 from src.features.build_features import MODEL_FEATURES
-from src.storage.prediction_table import insert_prediction
+from src.storage.prediction_table import (
+    create_table as create_prediction_table,
+)
+from src.storage.prediction_table import (
+    insert_prediction,
+)
 
-app = FastAPI(title="SL prediction API")
+
+def require_env(name: str) -> str:
+    value = os.environ.get(name)
+
+    if not value:
+        raise RuntimeError(
+            f"{name} environment variable is missing."
+        )
+
+    return value
+
+
+REPO_ID = require_env("HF_MODEL_REPO")
+MODEL_REVISION = require_env("MODEL_REVISION")
+HF_TOKEN = require_env("HF_TOKEN")
+
+MODEL_FILENAME = "model.pkl"
 
 model = None
-model_version = None
+model_version = MODEL_REVISION
 
-token = os.environ.get("HF_TOKEN")
-if not token:
-    raise RuntimeError("HF_TOKEN is missing in .env.")
-
-
-REPO_ID = "oreponen/SL-transit-ML"
-MODEL_FILENAME = "model.pkl"
 
 class PredictRequest(BaseModel):
     trip_id: str
@@ -34,31 +50,77 @@ class PredictRequest(BaseModel):
     weekday: int
     is_weekend: int
     travel_direction_code: int
-    
 
-@app.on_event("startup")
-def load_model():
-    global model, model_version
-    info = HfApi(token=token).model_info(REPO_ID)
-    model_version = info.sha
-    model_path = hf_hub_download(repo_id=REPO_ID, filename=MODEL_FILENAME, token=token, revision=model_version)
+
+def load_model_from_hf():
+    model_path = hf_hub_download(
+        repo_id=REPO_ID,
+        filename=MODEL_FILENAME,
+        revision=MODEL_REVISION,
+        token=HF_TOKEN,
+    )
+
     with open(model_path, "rb") as f:
         loaded = pickle.load(f)
-    model = loaded["model"]
+
+    return loaded["model"]
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    global model
+
+    print()
+    print(f"Loading model revision: {MODEL_REVISION}")
+    print(
+        "NOTE: MODEL_REVISION is pinned. "
+        "If a new model has been uploaded to Hugging Face, "
+        "verify that this revision is still the intended one."
+    )
+    print()
+
+    await asyncio.to_thread(
+        create_prediction_table
+    )
+
+    model = await asyncio.to_thread(
+        load_model_from_hf
+    )
+
+    yield
+
+
+app = FastAPI(
+    title="SL prediction API",
+    lifespan=lifespan,
+)
 
 
 @app.get("/health")
 def health():
-    return {"status": "ok"}
+    return {
+        "status": "ok",
+        "model_repo": REPO_ID,
+        "model_revision": model_version,
+    }
+
 
 @app.post("/predict")
 def predict(request: PredictRequest):
+    if model is None:
+        raise HTTPException(
+            status_code=503,
+            detail="Model is not loaded.",
+        )
+
     data = request.model_dump()
 
-    features = [data[name] for name in MODEL_FEATURES]
+    features = [
+        data[name]
+        for name in MODEL_FEATURES
+    ]
 
     prediction = model.predict([features])
-
     result = float(prediction[0])
 
     insert_prediction(
@@ -68,4 +130,6 @@ def predict(request: PredictRequest):
         model_version=model_version,
     )
 
-    return {"prediction": result}
+    return {
+        "prediction": result
+    }

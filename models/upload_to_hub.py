@@ -46,13 +46,18 @@ def upload_model(model_path: str = MODEL_PATH, repo_id: str = REPO_ID, path_in_r
         raise FileNotFoundError(f"No model found at {model_path}")
 
     api = HfApi(token=token)
-    api.upload_file(
+
+    commit_info = api.upload_file(
         path_or_fileobj=model_path,
         path_in_repo=path_in_repo,
         repo_id=repo_id,
         repo_type="model",
     )
     print(f"Uploaded {model_path} to {repo_id} as {path_in_repo}")
+
+    return commit_info.oid
+
+
 
 def upload_model_if_better():
     previous_metrics = download_previous_metrics()
@@ -61,7 +66,10 @@ def upload_model_if_better():
     if new_is_better:
         upload_model() #Upload the new model
         upload_model(model_path = METRICS_PATH, path_in_repo= METRICS_IN_REPO) #Upload the metrics csv file for the model
-        upload_model(model_path = MODEL_CARD_PATH, path_in_repo="README.md")
+        revision = upload_model(model_path=MODEL_CARD_PATH, path_in_repo="README.md")
+
+        print(f"HF revision: {revision}")
+
     return new_is_better
 
 if __name__ == "__main__":

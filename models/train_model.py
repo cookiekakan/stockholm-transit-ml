@@ -1,22 +1,10 @@
-"""Delay prediction model, trained on historical_features from Neon.
+"""Train the delay prediction model on historical_features from Neon.
 
-- Training data: load_training_data() (src/storage/postgres.py).
-  Features: get_model_features() / MODEL_FEATURES (src/features/build_features.py),
-  shared with live prediction so the two paths cannot drift apart.
-- Train/test split: chronological, by service_date (day-level), oldest
-  ~80% train / newest ~20% test. Prevents same-day leakage and mimics
-  real future prediction.
-- Evaluation: R^2, MAE, RMSE, plus a naive baseline (predict = current_delay).
-  Current result: the trained model does not yet clearly beat the
-  baseline (MAE ~19.6 vs ~19.5 sec) -- an open problem, not solved.
-- Feature importance: current_delay dominates (~86%); other features
-  contribute little with the current ~21 days of data.
-- Artifacts: models/model.pkl (gitignored, ~110+ MB; long-term versioning
-  belongs on Hugging Face Hub, not Git), feature_importance.csv/.png,
-  training_metrics.csv (overwritten per run), predicted_vs_actual.png.
-
-Known limitations: small dataset (~21 days); load_training_data() always
-reads the full table, no date filtering/pagination yet.
+- Data is loaded from PostgreSQL/Neon.
+- Features are shared with the inference pipeline through get_model_features().
+- Train/test split is chronological by service_date.
+- Evaluation includes R², MAE, RMSE and a current-delay baseline.
+- Artifacts include the trained model, metrics and diagnostic plots.
 """
 
 import sys
@@ -33,14 +21,10 @@ import numpy as np
 import pandas as pd
 from sklearn.ensemble import RandomForestRegressor
 from sklearn.metrics import mean_absolute_error, mean_squared_error
+from sklearn.model_selection import RandomizedSearchCV, TimeSeriesSplit
 
 from src.features.build_features import get_model_features
 from src.storage.postgres import load_training_data
-
-# NOTE: LightGBM and XGBoost can be considered with a larger dataset.
-# For this smaller dataset, Random Forest is used instead,
-# since it's simpler to reason about and
-# doesn't need as much tuning to avoid overfitting on a small sample.
 
 # Model file path
 MODEL_PATH = PROJECT_ROOT / "models" / "model.pkl"
@@ -72,6 +56,28 @@ def time_based_split(df, train_fraction=0.8):
     test_df = df[df["service_date"].isin(test_dates)].copy()
 
     return train_df, test_df
+
+def day_based_cv_splits(df, n_splits=5):
+    """Create chronological CV splits without splitting individual service dates."""
+    unique_dates = np.array(sorted(df["service_date"].dropna().unique()))
+
+    splitter = TimeSeriesSplit(n_splits=n_splits)
+    cv_splits = []
+
+    for train_date_idx, validation_date_idx in splitter.split(unique_dates):
+        train_dates = set(unique_dates[train_date_idx])
+        validation_dates = set(unique_dates[validation_date_idx])
+
+        train_idx = np.flatnonzero(
+            df["service_date"].isin(train_dates).to_numpy()
+        )
+        validation_idx = np.flatnonzero(
+            df["service_date"].isin(validation_dates).to_numpy()
+        )
+
+        cv_splits.append((train_idx, validation_idx))
+
+    return cv_splits
 
 
 def train():
@@ -105,25 +111,61 @@ def train():
     x_test = get_model_features(test_df).values
     y_test = test_df['final_delay'].to_numpy()
 
-    rf_model = RandomForestRegressor(
-        n_estimators=500,
-        random_state=42,
-        n_jobs=-1
+    cv_splits = day_based_cv_splits(
+        train_df,
+        n_splits=5,
     )
 
-    rf_model.fit(x_train, y_train)
+    base_model = RandomForestRegressor(
+        random_state=42,
+        n_jobs=1,
+    )
 
-    # Evaluate model performance on the test set
-    test_score = rf_model.score(x_test, y_test)
+    param_distributions = {
+        "n_estimators": [100, 200, 300],
+        "max_depth": [8, 12, 15, 20],
+        "min_samples_split": [2, 5, 10, 20],
+        "min_samples_leaf": [1, 2, 5, 10],
+        "max_features": ["sqrt", 0.5, 0.75, 1.0],
+    }
+
+    search = RandomizedSearchCV(
+        estimator=base_model,
+        param_distributions=param_distributions,
+        n_iter=20,
+        scoring="neg_mean_absolute_error",
+        cv=cv_splits,
+        random_state=42,
+        n_jobs=-1,
+        verbose=1,
+    )
+
+    search.fit(x_train, y_train)
+
+    model = search.best_estimator_
+
+    if not isinstance(model, RandomForestRegressor):
+        raise TypeError(
+            "Expected RandomForestRegressor from RandomizedSearchCV."
+        )
+
+
+    print(f"Best CV MAE: {-search.best_score_:.2f} seconds")
+    print(f"Best parameters: {search.best_params_}")
+
+
+    # # Evaluate model performance on the test set
+    test_score = model.score(x_test, y_test)
     print(f"Test R^2 score: {test_score:.4f}")
 
-    # Evaluate model performance using MAE and RMSE
-    y_test_hat = rf_model.predict(x_test)
+    # # Evaluate model performance using MAE and RMSE
+    y_test_hat = model.predict(x_test)
 
     mae = mean_absolute_error(y_test, y_test_hat)
     rmse = np.sqrt(mean_squared_error(y_test, y_test_hat))
     print(f"Test MAE: {mae:.2f} seconds")
     print(f"Test RMSE: {rmse:.2f} seconds")
+
 
     # Naive baseline: predict final_delay = current_delay (no model at all).
     # Shows how much the trained model actually adds beyond the single
@@ -133,27 +175,9 @@ def train():
     print(f"Baseline MAE (predict = current_delay): {baseline_mae:.2f} seconds")
     print(f"Baseline RMSE (predict = current_delay): {baseline_rmse:.2f} seconds")
 
-    metrics = pd.DataFrame([{
-    "run_timestamp": pd.Timestamp.now(tz="UTC"),
-    "n_train": n_train,
-    "n_test": n_test,
-    "train_min": train_min,
-    "train_max": train_max,
-    "test_min": test_min,
-    "test_max": test_max,
-    "test_r2": test_score,
-    "test_mae": mae,
-    "test_rmse": rmse,
-    "baseline_mae": baseline_mae,
-    "baseline_rmse": baseline_rmse,
-    }])
-
-    metrics.to_csv(METRICS_PATH, index=False)
-    print(f"Training metrics saved to {METRICS_PATH}")
-
     # Feature importance analysis
     feature_names = get_model_features(train_df).columns
-    importances = rf_model.feature_importances_
+    importances = model.feature_importances_
 
     feature_importance_df = pd.DataFrame({
         'feature': feature_names,
@@ -174,8 +198,6 @@ def train():
     plt.tight_layout()
     plt.savefig(FEATURE_IMPORTANCE_PNG_PATH)
 
-    y_test_hat = rf_model.predict(x_test)
-
     # Plot predicted vs actual final_delay values
     _, ax = plt.subplots(figsize=(6, 6))
     ax.scatter(y_test, y_test_hat, alpha=0.5, edgecolor='k', linewidth=0.3)
@@ -195,11 +217,44 @@ def train():
     plt.savefig(PREDICTED_VS_ACTUAL_PATH)
     print(f"Model visuals saved to {FEATURE_IMPORTANCE_PNG_PATH} & {PREDICTED_VS_ACTUAL_PATH}")
 
-    # Save the trained model to disk
+    # Save the trained model
     with open(MODEL_PATH, 'wb') as f:
-        pickle.dump({'model': rf_model}, f)
+        pickle.dump({'model': model}, f)
+
+    model_size_mb = MODEL_PATH.stat().st_size / (1024 * 1024)
 
     print(f"Model saved to {MODEL_PATH}")
+    print(f"Model size: {model_size_mb:.2f} MB")
+
+    model_params = model.get_params()
+
+    metrics = pd.DataFrame([{
+    "run_timestamp": pd.Timestamp.now(tz="UTC"),
+    "n_train": n_train,
+    "n_test": n_test,
+    "train_min": train_min,
+    "train_max": train_max,
+    "test_min": test_min,
+    "test_max": test_max,
+    "test_r2": test_score,
+    "test_mae": mae,
+    "test_rmse": rmse,
+    "baseline_mae": baseline_mae,
+    "baseline_rmse": baseline_rmse,
+    "model_size_mb": model_size_mb,
+    "model_type": type(model).__name__,
+    "target_type": "final_delay",
+    "rf_n_estimators": model_params["n_estimators"],
+    "rf_max_depth": model_params["max_depth"],
+    "rf_min_samples_split": model_params["min_samples_split"],
+    "rf_min_samples_leaf": model_params["min_samples_leaf"],
+    "rf_max_features": model_params["max_features"],
+    "rf_random_state": model_params["random_state"],
+    "cv_mae": -search.best_score_
+    }])
+
+    metrics.to_csv(METRICS_PATH, index=False)
+    print(f"Training metrics saved to {METRICS_PATH}")
 
 
 def predict(csv_path, model_path=MODEL_PATH):
@@ -211,7 +266,7 @@ def predict(csv_path, model_path=MODEL_PATH):
     service_date, prediction_time) are fine and simply ignored.
 
     Usage::
-        from model_v2_1 import predict
+        from models.train_model import predict
         preds = predict('predict_delay_sample.csv')
 
     Returns a numpy array of predicted final_delay values (same unit
