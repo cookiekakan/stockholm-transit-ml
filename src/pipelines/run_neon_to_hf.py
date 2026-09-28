@@ -10,7 +10,7 @@ sys.path.insert(
 
 
 from models.model_card import generate_model_card_md
-from models.model_v2 import train
+from models.train_model import train
 from models.upload_to_hub import upload_model_if_better
 
 
