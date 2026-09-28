@@ -20,7 +20,8 @@ def create_table():
         weekday INTEGER NOT NULL,
         is_weekend INTEGER NOT NULL,
         travel_direction_code INTEGER NOT NULL,
-        predicted_delay DOUBLE PRECISION NOT NULL
+        predicted_delay DOUBLE PRECISION NOT NULL,
+        service_date DATE
         )
     """
 
@@ -40,9 +41,10 @@ def insert_prediction(trip_id, features, predicted_delay, model_version):
         weekday,
         is_weekend,
         travel_direction_code,
-        predicted_delay
+        predicted_delay,
+        service_date
     )
-    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
     """
     values = (
         model_version,
@@ -54,6 +56,7 @@ def insert_prediction(trip_id, features, predicted_delay, model_version):
         features["is_weekend"],
         features["travel_direction_code"],
         predicted_delay,
+        features["service_date"]
     )
 
     with get_connection() as conn, conn.cursor() as cur:
