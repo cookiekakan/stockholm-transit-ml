@@ -4,6 +4,7 @@ import pickle
 from contextlib import asynccontextmanager
 from pathlib import Path
 
+from datetime import date
 from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException
 from huggingface_hub import hf_hub_download
@@ -12,6 +13,7 @@ from pydantic import BaseModel
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 load_dotenv(PROJECT_ROOT / ".env")
 
+from src.storage.postgres import get_latest_live_features
 from src.features.build_features import MODEL_FEATURES
 from src.storage.prediction_table import (
     create_table as create_prediction_table,
@@ -49,6 +51,11 @@ class PredictRequest(BaseModel):
     scheduled_hour: int
     weekday: int
     is_weekend: int
+    travel_direction_code: int
+    service_date: date
+
+
+class LivePredictRequest(BaseModel):
     travel_direction_code: int
 
 
@@ -132,4 +139,48 @@ def predict(request: PredictRequest):
 
     return {
         "prediction": result
+    }
+
+
+@app.post("/predict/live")
+def predict_live(request: LivePredictRequest):
+    if model is None:
+        raise HTTPException(
+            status_code=503,
+            detail="Model is not loaded.",
+        )
+
+    data = get_latest_live_features(
+        request.travel_direction_code
+    )
+
+    if data is None:
+        raise HTTPException(
+            status_code=404,
+            detail="No live data found for this direction.",
+        )
+
+    features = [
+        data[name]
+        for name in MODEL_FEATURES
+    ]
+
+    prediction = model.predict([features])
+    result = float(prediction[0])
+
+    # TODO: live_features is only filled when run_realtime_features.py
+    # is run manually, so the row can be old. Show prediction_time so
+    # the age of the data is visible.
+    insert_prediction(
+        trip_id=data["trip_id"],
+        features=data,
+        predicted_delay=result,
+        model_version=model_version,
+    )
+
+    return {
+        "prediction": result,
+        "trip_id": data["trip_id"],
+        "scheduled_departure": data["scheduled_departure"],
+        "prediction_time": data["prediction_time"],
     }
