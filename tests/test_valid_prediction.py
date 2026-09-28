@@ -14,12 +14,18 @@ import src.api.app as app_module
 from src.api.app import app
 
 
-def test_predict_returns_numeric_prediction():
+def test_predict_returns_numeric_prediction(monkeypatch):
     class FakeModel:
         def predict(self, X):
             return [120.0]
 
-    app_module.model = FakeModel()  # ersätt riktig modell
+    saved = []
+
+    def fake_insert_prediction(**kwargs):
+        saved.append(kwargs)  # ingen databas, vi sparar bara anropet
+
+    monkeypatch.setattr(app_module, "model", FakeModel())
+    monkeypatch.setattr(app_module, "insert_prediction", fake_insert_prediction)
 
     client = TestClient(app)
 
@@ -39,3 +45,8 @@ def test_predict_returns_numeric_prediction():
 
     body = response.json()
     assert body["prediction"] == 120
+
+    # extra: predict ska ha försökt spara exakt en rad med rätt värden
+    assert len(saved) == 1
+    assert saved[0]["trip_id"] == "test_valid_prediction"
+    assert saved[0]["predicted_delay"] == 120.0
