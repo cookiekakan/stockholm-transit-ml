@@ -2,9 +2,9 @@ import asyncio
 import os
 import pickle
 from contextlib import asynccontextmanager
+from datetime import date
 from pathlib import Path
 
-from datetime import date
 from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException
 from huggingface_hub import hf_hub_download
@@ -13,8 +13,8 @@ from pydantic import BaseModel
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 load_dotenv(PROJECT_ROOT / ".env")
 
-from src.storage.postgres import get_latest_live_features
 from src.features.build_features import MODEL_FEATURES
+from src.storage.postgres import get_latest_live_features
 from src.storage.prediction_table import (
     create_table as create_prediction_table,
 )
