@@ -8,21 +8,20 @@ from pathlib import Path
 
 from fastapi.testclient import TestClient
 
+#Fake  token så att importen av app.py inte kraschar i CI utan .env
+os.environ.setdefault("HF_TOKEN", "test-token")
+
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PROJECT_ROOT))
 
-token = os.environ.get("HF_TOKEN")
-if not token:
-    raise RuntimeError("HF_TOKEN is missing in .env.")
-
 import src.api.app as app_module
-from src.api.app import app  # justera importvägen om din app ligger annorlunda
+from src.api.app import app
 
 
 def test_predict_returns_numeric_prediction():
     class FakeModel:
         def predict(self, X):
-            return [120.0] 
+            return [120.0]
 
     app_module.model = FakeModel()  # ersätt riktig modell
 
@@ -35,7 +34,7 @@ def test_predict_returns_numeric_prediction():
         "scheduled_hour": 15,
         "weekday": 4,
         "is_weekend": 0,
-        "travel_direction_code": 1
+        "travel_direction_code": 1,
     }
 
     response = client.post("/predict", json=payload)
