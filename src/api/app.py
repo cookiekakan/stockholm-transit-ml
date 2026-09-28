@@ -6,6 +6,8 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 from huggingface_hub import hf_hub_download
 from pydantic import BaseModel
 
@@ -19,6 +21,9 @@ from src.storage.prediction_table import (
 from src.storage.prediction_table import (
     insert_prediction,
 )
+
+FRONTEND_DIR = PROJECT_ROOT / "frontend"
+STATIC_DIR = FRONTEND_DIR / "static"
 
 
 def require_env(name: str) -> str:
@@ -94,6 +99,18 @@ app = FastAPI(
     title="SL prediction API",
     lifespan=lifespan,
 )
+
+
+app.mount(
+    "/static",
+    StaticFiles(directory=STATIC_DIR),
+    name="static",
+)
+
+
+@app.get("/")
+def frontend():
+    return FileResponse(FRONTEND_DIR / "index.html")
 
 
 @app.get("/health")

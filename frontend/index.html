@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="sv">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <title>SL Delay Predictor</title>
+
+    <link rel="stylesheet" href="/static/style.css">
+</head>
+
+<body>
+    <main class="container">
+        <h1>SL Delay Predictor</h1>
+
+        <p class="subtitle">
+            Förutsäg försening vid avgång.
+        </p>
+
+        <form id="prediction-form">
+            <label>
+                Trip ID
+                <input
+                    id="trip_id"
+                    type="text"
+                    value="frontend-test"
+                    required
+                >
+            </label>
+
+            <label>
+                Nuvarande försening (sekunder)
+                <input
+                    id="current_delay"
+                    type="number"
+                    value="30"
+                    step="1"
+                    required
+                >
+            </label>
+
+            <label>
+                Minuter till avgång
+                <input
+                    id="minutes_to_departure"
+                    type="number"
+                    value="5"
+                    step="0.1"
+                    required
+                >
+            </label>
+
+            <label>
+                Schemalagd timme
+                <input
+                    id="scheduled_hour"
+                    type="number"
+                    min="0"
+                    max="23"
+                    value="12"
+                    required
+                >
+            </label>
+
+            <label>
+                Veckodag
+                <select id="weekday">
+                    <option value="0">Måndag</option>
+                    <option value="1">Tisdag</option>
+                    <option value="2">Onsdag</option>
+                    <option value="3">Torsdag</option>
+                    <option value="4">Fredag</option>
+                    <option value="5">Lördag</option>
+                    <option value="6">Söndag</option>
+                </select>
+            </label>
+
+            <label>
+                Riktning
+                <select id="travel_direction_code">
+                    <option value="1">Mot city</option>
+                    <option value="0">Mot Hagsätra</option>
+                </select>
+            </label>
+
+            <button type="submit">
+                Beräkna försening
+            </button>
+        </form>
+
+        <section id="result" class="result hidden">
+            <span>Förväntad försening</span>
+            <strong id="prediction"></strong>
+        </section>
+
+        <p id="error" class="error"></p>
+    </main>
+
+    <script src="/static/app.js"></script>
+</body>
+</html>
