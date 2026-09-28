@@ -2,14 +2,10 @@
 #statuskoden blir 200 vid giltig input
 #värdet i "prediction" är exakt det som modellens .predict()-metod returnerar
 
-import os
 import sys
 from pathlib import Path
 
 from fastapi.testclient import TestClient
-
-#Fake  token så att importen av app.py inte kraschar i CI utan .env
-os.environ.setdefault("HF_TOKEN", "test-token")
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PROJECT_ROOT))
