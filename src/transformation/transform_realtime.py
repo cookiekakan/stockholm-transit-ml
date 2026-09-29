@@ -83,6 +83,7 @@ def transform_realtime(raw_file):
         records.append(
             {
                 "trip_id": departure["trip"]["trip_id"],
+                "start_date": departure["trip"]["start_date"],
                 "stop_id": departure["stop"]["id"],
                 "scheduled": departure["scheduled"],
                 "realtime": departure["realtime"],
@@ -90,6 +91,7 @@ def transform_realtime(raw_file):
                 "direction": route["direction"],
                 "line": route["designation"],
                 "canceled": departure["canceled"],
+                "is_realtime": departure.get("is_realtime"),
                 "ingested_at": raw_data["ingested_at"],
                 "source_timestamp": (raw_data["data"].get("timestamp")),
                 "source": raw_data["source"],
@@ -132,6 +134,13 @@ def transform_realtime(raw_file):
     df["canceled"] = df["canceled"].astype(
         "boolean"
     )
+
+    df["is_realtime"] = df["is_realtime"].astype("boolean")
+
+    df["start_date"] = pd.to_datetime(
+        df["start_date"],
+        errors="coerce",
+    ).dt.date
 
     SILVER_DIR.mkdir(
         parents=True,

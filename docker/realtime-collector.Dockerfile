@@ -11,4 +11,4 @@ RUN uv sync --frozen --no-dev
 ENV PATH="/app/.venv/bin:$PATH"
 ENV PYTHONUNBUFFERED=1
 
-CMD ["python", "src/pipelines/run_realtime_to_neon.py"]
+CMD ["python", "src/pipelines/run_realtime_pipeline.py"]
