@@ -1,7 +1,24 @@
+import json
+import os
 import sys
 from pathlib import Path
 
 import pandas as pd
+
+
+collector_secrets = os.getenv("COLLECTOR_SECRETS")
+
+if collector_secrets:
+    secrets = json.loads(collector_secrets)
+
+    for key in ("DATABASE_URL", "TRAFIKLAB_REALTIME_API_KEY"):
+        value = secrets.get(key)
+
+        if not value:
+            raise RuntimeError(f"Missing {key} in COLLECTOR_SECRETS")
+
+        os.environ[key] = value
+
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(PROJECT_ROOT))
