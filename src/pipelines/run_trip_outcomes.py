@@ -1,6 +1,7 @@
 import sys
 from pathlib import Path
 
+import requests
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(PROJECT_ROOT))
@@ -61,7 +62,11 @@ def main():
 
             finalized += 1
 
-        except Exception as exc:
+        except (
+            requests.RequestException,
+            ValueError,
+            KeyError,
+        ) as exc:
             failed += 1
 
             print(
