@@ -512,5 +512,30 @@ def get_historical_features():
     return df
 
 
+def get_latest_live_features(travel_direction_code):
+    query = """
+    SELECT service_date, trip_id, scheduled_departure, prediction_time, current_delay, minutes_to_departure, travel_direction_code, scheduled_hour, weekday, is_weekend
+    FROM live_features 
+    WHERE travel_direction_code = %s AND canceled = FALSE
+    ORDER BY prediction_time DESC
+    LIMIT 1;
+    """
+
+    with get_connection() as conn, conn.cursor() as cur:
+        cur.execute(query, (travel_direction_code,))
+        row = cur.fetchone()
+        description = cur.description
+        if description is None:
+            raise RuntimeError("Query returned no column description.")
+        columns = [desc[0] for desc in description]
+
+    # No live data for this direction yet -> let the caller decide what to do
+    if row is None:
+        return None
+
+    live_features = dict(zip(columns, row))
+    
+    return live_features
+
 if __name__ == "__main__":
     create_tables()
