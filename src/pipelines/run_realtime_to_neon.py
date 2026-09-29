@@ -5,7 +5,6 @@ from pathlib import Path
 
 import pandas as pd
 
-
 collector_secrets = os.getenv("COLLECTOR_SECRETS")
 
 if collector_secrets:
