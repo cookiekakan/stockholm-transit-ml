@@ -24,7 +24,7 @@ This is a **regression problem**.
 
 **Trafiklab Realtime API**
 
-Used for current departures and delays. The live pipeline will later provide features to the deployed prediction service.
+Used for current departures and delays. The live pipeline provides features to the deployed prediction service.
 
 ### Historical data
 
@@ -73,7 +73,7 @@ Trafiklab Realtime API         |
 validation + features          |
         |                      |
         v                      |
-Neon / Supabase Postgres ------+
+Neon Postgres -----------------+
         |
         v
 FastAPI inference
@@ -96,6 +96,8 @@ Parquet is currently used for local Silver and Gold development data. Cloud-host
 
 The project is built around six main components.
 
+> **Status (2026-09-29):** A–D are implemented. E (Monitoring) and F (CD) are not yet implemented.
+
 ### A. Feature pipeline
 
 - fetch fresh Trafiklab data
@@ -113,11 +115,12 @@ The project is built around six main components.
 
 ### C. Inference service
 
-A containerized FastAPI service with at least:
+A containerized FastAPI service with:
 
 ```text
 /predict
 /health
+
 ```
 
 The service will load a versioned model, read current features, return a prediction, and run behind a public HTTPS endpoint.
@@ -145,85 +148,47 @@ Changes to `main` are made through reviewed Pull Requests.
 
 ---
 
-## Current status
-
-Working historical data pipeline:
-
-- Trafiklab KoDa GTFS Static and TripUpdates ingestion
-- automatic Static GTFS bootstrap when a date is missing
-- hourly KoDa downloads with retry handling
-- cross-platform `.7z` extraction through Python dependencies
-- GTFS-Realtime protobuf parsing
-- automatic mapping of Rågsved and line 19 through GTFS Static
-- duplicate and conflicting-observation checks
-- empty traffic hours handled as valid empty Silver partitions
-- hourly Silver Parquet output
-- automatic cleanup of extracted protobuf files after successful transformation
-- restart-safe daily orchestration
-- daily Gold training datasets
-- multi-day Gold training corpus generation
-- explicit `service_date` for multi-day data
-- prediction observations constrained to approximately five minutes before departure
-- target based on the final observed delay after scheduled departure
-
-A seven-day historical training corpus has been successfully created with approximately 1,600 eligible trips.
-
-Also working:
-
-- Trafiklab Realtime API access
-- initial realtime ingestion and Bronze/Silver transformation
-- shared GitHub workflow with feature branches, Pull Requests, and code review
-- Python environment managed with `uv`
-
----
-
-## Current priority
-
-```text
-1. Train and evaluate the first baseline model
-2. Create Neon or Supabase Postgres
-3. Define the shared live/historical feature schema
-4. Build feature pipeline -> Postgres
-5. Containerize and schedule the feature pipeline
-6. Build training pipeline -> Hugging Face Hub
-7. Build FastAPI inference -> Render
-8. Add prediction logging and full traceability
-9. Add actual-outcome monitoring
-10. Complete CI/CD, tests, and automated data-quality checks
-```
-
----
-
 ## Project structure
 
 ```text
 stockholm-transit-ml/
 ├── data/
-│   ├── raw/
-│   │   └── koda/
-│   ├── silver/
-│   │   └── koda/
-│   └── gold/
-│       └── training/
-│           └── datasets/
+├── docker/
 ├── docs/
+├── frontend/
+├── models/
 ├── notebooks/
 ├── src/
+│   ├── api/
+│   │   └── app.py
+│   ├── features/
+│   │   ├── build_features.py
+│   │   └── validate_features.py
 │   ├── ingestion/
-│   │   ├── fetch_realtime.py
-│   │   ├── run_realtime_collector.py
+│   │   ├── extract_koda.py
 │   │   ├── fetch_koda.py
 │   │   ├── fetch_koda_static.py
-│   │   └── extract_koda.py
+│   │   ├── fetch_realtime.py
+│   │   └── inspect_koda.py
 │   ├── pipelines/
+│   │   ├── koda_daily_ingest.py
+│   │   ├── load_koda_features.py
 │   │   ├── run_koda_day.py
-│   │   └── run_koda_range.py
+│   │   ├── run_koda_range.py
+│   │   ├── run_neon_to_hf.py
+│   │   └── run_realtime_features.py
+│   ├── scripts/
+│   │   └── show_hf_revision.py
+│   ├── storage/
+│   │   ├── postgres.py
+│   │   └── prediction_table.py
 │   ├── transformation/
-│   │   ├── transform_realtime.py
-│   │   ├── transform_koda.py
+│   │   ├── build_training_corpus.py
 │   │   ├── build_training_dataset.py
-│   │   └── build_training_corpus.py
+│   │   ├── transform_koda.py
+│   │   └── transform_realtime.py
 │   └── stockholm_transit_ml/
+│       └── __init__.py
 ├── tests/
 ├── .env.example
 ├── .gitignore
@@ -259,12 +224,35 @@ Create a local environment file:
 cp .env.example .env
 ```
 
-Add your Trafiklab keys to `.env`.
+Fill in the following values in `.env`:
 
-KoDa expects:
+**Trafiklab API keys** (from [developer.trafiklab.se](https://developer.trafiklab.se)):
 
 ```text
-TRAFIKLAB_KODA_API_KEY=your_key_here
+GTFS_3_TRAFIKLAB_STATIC_API_KEY=
+GTFS_3_TRAFIKLAB_REALTIME_API_KEY=
+TRAFIKLAB_REALTIME_API_KEY=
+TRAFIKLAB_KODA_API_KEY=
+```
+
+**Database** (Neon Postgres URL, from [neon.com](https://neon.com)):
+
+```text
+DATABASE_URL=
+```
+
+**Hugging Face / model config:**
+
+```text
+HF_TOKEN=
+HF_MODEL_REPO=
+MODEL_REVISION=
+```
+
+`MODEL_REVISION` pins the exact model version the API loads. To get the latest commit SHA:
+
+```bash
+uv run python src/scripts/show_hf_revision.py
 ```
 
 Do not commit the real `.env` file.
@@ -279,19 +267,12 @@ The normal entry point for one service date is:
 
 ```bash
 uv run python src/pipelines/run_koda_day.py \
-  --date 2026-08-20
+  --date YYYY-MM-DD
 ```
 
 By default, the runner processes hours `0` through `23`.
 
-A smaller range can be selected for testing or recovery:
-
-```bash
-uv run python src/pipelines/run_koda_day.py \
-  --date 2026-08-20 \
-  --start-hour 7 \
-  --end-hour 13
-```
+Add --start-hour H --end-hour H to process a smaller range.
 
 For each hour, the runner performs:
 
@@ -327,8 +308,8 @@ Use the range runner to process several complete service dates:
 
 ```bash
 uv run python src/pipelines/run_koda_range.py \
-  --start-date 2026-08-18 \
-  --end-date 2026-08-24
+  --start-date YYYY-MM-DD \
+  --end-date YYYY-MM-DD
 ```
 
 `--start-date` and `--end-date` are inclusive.
@@ -354,8 +335,8 @@ If all daily Gold datasets already exist, the corpus can be rebuilt without reru
 
 ```bash
 uv run python src/transformation/build_training_corpus.py \
-  --start-date 2026-08-18 \
-  --end-date 2026-08-24
+  --start-date YYYY-MM-DD \
+  --end-date YYYY-MM-DD
 ```
 
 The output is stored under:
@@ -374,31 +355,31 @@ Fetch one hour:
 
 ```bash
 uv run python src/ingestion/fetch_koda.py \
-  --date 2026-08-20 \
-  --hour 9
+  --date YYYY-MM-DD \
+  --hour H
 ```
 
 Extract one hour:
 
 ```bash
 uv run python src/ingestion/extract_koda.py \
-  --date 2026-08-20 \
-  --hour 9
+  --date YYYY-MM-DD \
+  --hour H
 ```
 
 Transform one hour:
 
 ```bash
 uv run python src/transformation/transform_koda.py \
-  --date 2026-08-20 \
-  --hour 9
+  --date YYYY-MM-DD \
+  --hour H
 ```
 
 Build one daily Gold dataset:
 
 ```bash
 uv run python src/transformation/build_training_dataset.py \
-  --date 2026-08-20
+  --date YYYY-MM-DD
 ```
 
 ---
@@ -466,61 +447,56 @@ In VS Code, use the project interpreter:
 ```
 
 ---
-## Load the Model
 
-The trained model is saved as a pickle file (`model_version.pkl`). To load and use it:
+## Load the model manually (optional)
+
+The API loads the model automatically from Hugging Face Hub on startup (see "Start the app" below). This section is only for loading the model outside the API, for example in a notebook or for local debugging.
 
 ```python
 import pickle
 
-#Load the model
-with open("model_version.pkl", "rb") as f:
+with open("model.pkl", "rb") as f:
     model = pickle.load(f)
 
-# Use the model for predictions. Example usage — replace X_new with your actual input data
-predictions = model.predict(X_new)
+predictions = model.predict(X_new)  # replace X_new with your actual input data
 ```
 
-### Requirements
-- Make sure you're using the same Python and library versions (e.g. scikit-learn) that were used to train the model — pickle files are not guaranteed to be compatible across different versions.
-- The `model_version.pkl` file must be in the same directory as your script, or provide the full path:
+Requirements: same Python and library versions (e.g. scikit-learn) used to train the model, since pickle files are not guaranteed to be compatible across versions.
 
-```python
-with open("path/to/model_version.pkl", "rb") as f:
-    model = pickle.load(f)
-```
-
-To run a script that loads the model, use `uv run`:
-
-```bash
-uv run python models/model_version.py
-```
 ---
-## Start the app
 
-From terminal:
+## Start the app
 
 ```bash
 uv run uvicorn src.api.app:app --reload
 ```
 
-## Example schema
+On startup, the API downloads the pinned model version from Hugging Face Hub.
 
-current_delay: float
-minutes_to_departure: float
-scheduled_hour: int
-weekday: int
-travel_direction_code: int
-is_weekend: int
+### Endpoints
 
-## Endpoints
-GET /health
+| Method | Path | Description |
+|---|---|---|
+| GET | `/health` | Health check |
+| POST | `/predict` | Predict delay for a trip |
+| GET | `/frontend` | Simple web form for testing predictions |
+
+### Example request
+
+```json
 POST /predict
+{
+  "trip_id": "example-trip",
+  "current_delay": 30,
+  "minutes_to_departure": 5,
+  "scheduled_hour": 12,
+  "weekday": 4,
+  "is_weekend": 0,
+  "travel_direction_code": 1
+}
+```
 
-
-### Requirements
-HF_TOKEN in .env file
-
+Required environment variables: see [Setup](#setup).
 
 ---
 
@@ -630,8 +606,6 @@ daily Gold
 
 These duplicate checks currently apply specifically to the KoDa historical pipeline. The realtime production pipeline will use corresponding validation rules when its feature schema is aligned with the historical pipeline.
 
-
-
 ---
 
 ## Definition of Done
@@ -654,13 +628,12 @@ A ticket is complete when:
 | Component | Service |
 |---|---|
 | Code, PRs and CI/CD | GitHub |
-| Database | Neon or Supabase Postgres |
+| Database | Neon Postgres |
 | Model registry | Hugging Face Hub |
 | Inference service | FastAPI |
 | Deployment | Render |
 | Containers | Docker |
 | Data source | Trafiklab |
-| Feature store | Hopsworks, optional |
 
 ---
 
