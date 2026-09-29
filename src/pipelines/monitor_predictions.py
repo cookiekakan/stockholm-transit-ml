@@ -5,7 +5,8 @@ Score saved predictions against the final delay from KoDa.
 
 Run it after the daily KoDa ingest. For every trip that now has a final
 delay in historical_features, it compares the model's prediction with the
-actual outcome and with a naive baseline ("the delay stays as it is now").
+actual outcome and with a naive baseline ("the delay stays as it is now"),
+and upserts the result into monitor_predictions (one row per trip).
 """
 
 import sys
@@ -17,6 +18,23 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(PROJECT_ROOT))
 
 from src.storage.postgres import get_connection
+
+CREATE_TABLE_SQL = """
+CREATE TABLE IF NOT EXISTS monitor_predictions (
+    trip_id         TEXT NOT NULL,
+    service_date    DATE NOT NULL,
+    prediction_id   BIGINT NOT NULL,
+    predicted_at    TIMESTAMPTZ NOT NULL,
+    model_version   TEXT,
+    current_delay   DOUBLE PRECISION NOT NULL,
+    predicted_delay DOUBLE PRECISION NOT NULL,
+    final_delay     DOUBLE PRECISION NOT NULL,
+    error           DOUBLE PRECISION GENERATED ALWAYS AS (predicted_delay - final_delay) STORED,
+    naive_error     DOUBLE PRECISION GENERATED ALWAYS AS (current_delay - final_delay) STORED,
+    scored_at       TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (trip_id, service_date)
+)
+"""
 
 SCORE_SQL = """
 WITH chosen_predictions AS (
@@ -57,9 +75,50 @@ def score(conn) -> list[dict]:
         return [dict(zip(columns, row, strict=True)) for row in cur.fetchall()]
 
 
+def create_table(conn) -> None:
+    with conn.cursor() as cur:
+        cur.execute(CREATE_TABLE_SQL)
+
+
+STORE_SQL = """
+    INSERT INTO monitor_predictions (
+        trip_id, service_date, prediction_id, predicted_at,
+        model_version, current_delay, predicted_delay, final_delay
+    ) VALUES (
+        %(trip_id)s, %(service_date)s, %(prediction_id)s, %(predicted_at)s,
+        %(model_version)s, %(current_delay)s, %(predicted_delay)s, %(final_delay)s
+    )
+    ON CONFLICT (trip_id, service_date) DO UPDATE SET
+        prediction_id   = EXCLUDED.prediction_id,
+        predicted_at    = EXCLUDED.predicted_at,
+        model_version   = EXCLUDED.model_version,
+        current_delay   = EXCLUDED.current_delay,
+        predicted_delay = EXCLUDED.predicted_delay,
+        final_delay     = EXCLUDED.final_delay,
+        scored_at       = NOW()
+"""
+
+
+def store(conn, rows: list[dict]) -> int:
+    """Write the scored trips to monitor_predictions, one row per trip.
+
+    error and naive_error are not inserted because they are generated
+    columns. Each row dict has more keys than the query uses; psycopg
+    only reads the named placeholders.
+    """
+    if not rows:
+        return 0
+
+    with conn.cursor() as cur:
+        cur.executemany(STORE_SQL, rows)
+    return len(rows)
+
+
 def main() -> None:
     with get_connection() as conn:
+        create_table(conn)
         rows = score(conn)
+        n_stored = store(conn, rows)
 
     if not rows:
         print("no scored trips -- no saved prediction has a final delay yet")
@@ -72,16 +131,18 @@ def main() -> None:
               f"{r['model_version']!s:>8} {r['predicted_delay']:>10.1f} "
               f"{r['final_delay']:>10.1f} {r['error']:>8.1f}")
 
-    mae = sum(abs(r["error"]) for r in rows) / len(rows)
-    naive_mae = sum(abs(r["naive_error"]) for r in rows) / len(rows)
-    bias = sum(r["error"] for r in rows) / len(rows)
-    worst = max(rows, key=lambda r: abs(r["error"]))
+    print(f"\n{len(rows)} scored trips, wrote {n_stored} rows to monitor_predictions")
 
-    print(f"\n{len(rows)} scored trips")
-    print(f"model MAE  {mae:.1f} s   (bias {bias:+.1f} s)")
-    print(f"naive MAE  {naive_mae:.1f} s   (current_delay as prediction)")
-    print(f"worst trip {worst['trip_id']} on {worst['service_date']}  "
-          f"off by {abs(worst['error']):.1f} s")
+    # mae = sum(abs(r["error"]) for r in rows) / len(rows)
+    # naive_mae = sum(abs(r["naive_error"]) for r in rows) / len(rows)
+    # bias = sum(r["error"] for r in rows) / len(rows)
+    # worst = max(rows, key=lambda r: abs(r["error"]))
+
+    # print(f"\n{len(rows)} scored trips")
+    # print(f"model MAE  {mae:.1f} s   (bias {bias:+.1f} s)")
+    # print(f"naive MAE  {naive_mae:.1f} s   (current_delay as prediction)")
+    # print(f"worst trip {worst['trip_id']} on {worst['service_date']}  "
+    #       f"off by {abs(worst['error']):.1f} s")
 
 
 if __name__ == "__main__":
