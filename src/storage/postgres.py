@@ -633,6 +633,83 @@ def get_pending_trip_outcomes(limit=50):
     return df
 
 
+def get_realtime_observations_for_live_features(
+    target_minutes=5.0,
+    tolerance_minutes=2.5,
+    lookback_hours=0.5,
+):
+    lower_bound = target_minutes - tolerance_minutes
+    upper_bound = target_minutes + tolerance_minutes
+
+    query = """
+    SELECT
+        ro.trip_id,
+        ro.stop_id,
+        ro.scheduled,
+        ro.realtime,
+        ro.delay,
+        ro.direction,
+        ro.line,
+        ro.canceled,
+        ro.is_realtime,
+        ro.ingested_at,
+        ro.source_timestamp,
+        ro.source
+    FROM realtime_observations ro
+    LEFT JOIN live_features lf
+        ON lf.trip_id = ro.trip_id
+        AND lf.stop_id = ro.stop_id
+        AND lf.service_date = ro.start_date
+    WHERE lf.feature_id IS NULL
+        AND ro.start_date IS NOT NULL
+        AND ro.source_timestamp IS NOT NULL
+        AND ro.delay IS NOT NULL
+        AND ro.direction IS NOT NULL
+        AND ro.canceled = FALSE
+        AND ro.source_timestamp >= NOW() - (%s * INTERVAL '1 hour')
+        AND (
+            EXTRACT(
+                EPOCH FROM (
+                    ro.scheduled
+                    - ro.source_timestamp
+                )
+            ) / 60.0
+        ) BETWEEN %s AND %s
+    ORDER BY
+        ro.trip_id,
+        ro.source_timestamp;
+    """
+
+    with get_connection() as conn, conn.cursor() as cur:
+        cur.execute(
+            query,
+            (   
+                lookback_hours,
+                lower_bound,
+                upper_bound,
+            ),
+        )
+
+        rows = cur.fetchall()
+        description = cur.description
+
+    if description is None:
+        raise RuntimeError(
+            "Realtime observation query returned "
+            "no column description."
+        )
+
+    columns = [
+        desc[0]
+        for desc in description
+    ]
+
+    return pd.DataFrame(
+        rows,
+        columns=columns,
+    )
+
+
 def insert_live_features(df):
     if df.empty:
         raise ValueError(

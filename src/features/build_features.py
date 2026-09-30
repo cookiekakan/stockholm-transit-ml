@@ -20,6 +20,7 @@ REALTIME_DIRECTION_MAP = {
     "Vällingby": "towards_city",
     "Åkeshov": "towards_city",
     "Alvik": "towards_city",
+    "Odenplan": "towards_city",
 }
 
 
@@ -323,3 +324,81 @@ def select_prediction_candidates(df):
             inclusive="both",
         )
     ].copy()
+
+
+def select_closest_realtime_candidates(
+    df,
+    tolerance_minutes=2.5,
+):
+    """
+    Select the realtime observation closest to the configured
+    prediction time for each trip.
+
+    The wider tolerance is used because the production realtime
+    collector currently runs every five minutes.
+    """
+    _require_columns(
+        df,
+        required_columns={
+            "service_date",
+            "trip_id",
+            "stop_id",
+            "prediction_time",
+            "minutes_to_departure",
+        },
+        source_name="realtime prediction candidate",
+    )
+
+    lower_bound = (
+        PREDICTION_MINUTES
+        - tolerance_minutes
+    )
+
+    upper_bound = (
+        PREDICTION_MINUTES
+        + tolerance_minutes
+    )
+
+    candidates = df[
+        df["minutes_to_departure"].between(
+            lower_bound,
+            upper_bound,
+            inclusive="both",
+        )
+    ].copy()
+
+    if candidates.empty:
+        return candidates
+
+    candidates["distance_from_prediction_time"] = (
+        candidates["minutes_to_departure"]
+        - PREDICTION_MINUTES
+    ).abs()
+
+    candidates = (
+        candidates
+        .sort_values(
+            [
+                "service_date",
+                "trip_id",
+                "stop_id",
+                "distance_from_prediction_time",
+                "prediction_time",
+            ]
+        )
+        .drop_duplicates(
+            subset=[
+                "service_date",
+                "trip_id",
+                "stop_id",
+            ],
+            keep="first",
+        )
+        .drop(
+            columns=[
+                "distance_from_prediction_time",
+            ]
+        )
+    )
+
+    return candidates

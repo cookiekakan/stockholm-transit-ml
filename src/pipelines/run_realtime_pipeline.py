@@ -7,7 +7,6 @@ from pathlib import Path
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(PROJECT_ROOT))
 
-
 # Cloud Run receives one combined Secret Manager secret.
 collector_secrets = os.getenv("COLLECTOR_SECRETS")
 
@@ -28,6 +27,9 @@ if collector_secrets:
         os.environ[key] = value
 
 
+from src.pipelines.run_realtime_live_features import (
+    main as run_realtime_live_features,
+)
 from src.pipelines.run_realtime_to_neon import (
     main as run_realtime_collector,
 )
@@ -44,6 +46,10 @@ def main():
     print()
     print("=== Realtime collector ===")
     run_realtime_collector()
+
+    print()
+    print("=== Live feature builder ===")
+    run_realtime_live_features()
 
     print()
     print("=== Trip outcome finalizer ===")
