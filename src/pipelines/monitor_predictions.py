@@ -1,10 +1,10 @@
 """
-Score saved predictions against the final delay from KoDa.
+Score saved predictions against the final delay from trip_outcomes.
 
     uv run python src/pipelines/monitor_predictions.py
 
-Run it after the daily KoDa ingest. For every trip that now has a final
-delay in historical_features, it compares the model's prediction with the
+Can be run at any time. For every trip that now has a final delay in
+trip_outcomes, it compares the model's prediction with the
 actual outcome and with a naive baseline ("the delay stays as it is now"),
 and upserts the result into monitor_predictions (one row per trip).
 """
@@ -47,12 +47,14 @@ WITH chosen_predictions AS (
     ORDER BY trip_id, service_date, predicted_at DESC
 ),
 actuals AS (
-    -- historical_features has one snapshot row per trip and prediction_time
-    -- (training examples, not model predictions). final_delay is the same
-    -- on every snapshot, so collapse to one row per trip.
-    SELECT trip_id, service_date, MAX(final_delay) AS final_delay
-    FROM historical_features
-    GROUP BY trip_id, service_date
+    -- trip_outcomes has one row per departure. The row is written about
+    -- 10 min after the train has left (finalized_at).
+    -- NOTE: start_date is the date the trip starts, not strictly our
+    -- service_date, so predictions for trips departing just after
+    -- midnight (local time) will not find a match.
+    SELECT trip_id, start_date AS service_date, final_delay
+    FROM trip_outcomes
+    WHERE canceled = false AND is_realtime = true AND final_delay IS NOT NULL
 )
 SELECT
     p.prediction_id, p.predicted_at, p.trip_id, p.service_date,
@@ -128,7 +130,7 @@ def main() -> None:
           f"{'predicted':>10} {'actual':>10} {'error':>8}")
     for r in rows:
         print(f"{r['service_date']!s:12} {r['trip_id']:>20} "
-              f"{r['model_version']!s:>8} {r['predicted_delay']:>10.1f} "
+              f"{str(r['model_version'])[:8]:>8} {r['predicted_delay']:>10.1f} "
               f"{r['final_delay']:>10.1f} {r['error']:>8.1f}")
 
     print(f"\n{len(rows)} scored trips, wrote {n_stored} rows to monitor_predictions")
