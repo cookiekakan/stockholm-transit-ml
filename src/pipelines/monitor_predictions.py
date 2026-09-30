@@ -58,7 +58,7 @@ actuals AS (
 )
 SELECT
     p.prediction_id, p.predicted_at, p.trip_id, p.service_date,
-    p.model_version, p.current_delay, p.predicted_delay,
+    COALESCE(p.model_version, 'unknown') AS model_version, p.current_delay, p.predicted_delay,
     a.final_delay,
     p.predicted_delay - a.final_delay AS error,
     p.current_delay - a.final_delay AS naive_error
