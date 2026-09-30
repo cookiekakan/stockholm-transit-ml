@@ -25,7 +25,7 @@ CREATE TABLE IF NOT EXISTS monitor_predictions (
     service_date    DATE NOT NULL,
     prediction_id   BIGINT NOT NULL,
     predicted_at    TIMESTAMPTZ NOT NULL,
-    model_version   TEXT,
+    model_version   TEXT NOT NULL,
     current_delay   DOUBLE PRECISION NOT NULL,
     predicted_delay DOUBLE PRECISION NOT NULL,
     final_delay     DOUBLE PRECISION NOT NULL,
