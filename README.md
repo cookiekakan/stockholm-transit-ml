@@ -85,6 +85,7 @@ Cloud Scheduler (every 5 minutes)
         |
         v
 Cloud Run Job
+(run_realtime_pipeline.py)
         |
         v
 Trafiklab Realtime API
@@ -92,17 +93,20 @@ Trafiklab Realtime API
         v
 realtime_observations (Neon Postgres)
         |
-        v
-pending departed trips
-        |
-        v
-Trafiklab Trips API
-        |
-        v
-trip_outcomes (Neon Postgres)
+        +---------------------------+
+        |                           |
+        v                           v
+live feature builder        pending departed trips
+        |                           |
+        v                           v
+live_features               Trafiklab Trips API
+                                    |
+                                    v
+                            trip_outcomes
+                            (Neon Postgres)
 ```
 
-A separate realtime feature pipeline can transform current Realtime data into the canonical model feature schema and store prediction candidates in `live_features`. The `/predict/live` endpoint reads from this table. This feature pipeline is not currently part of the scheduled Cloud Run collector.
+The scheduled Cloud Run pipeline also transforms stored realtime observations into the canonical model feature schema. For each trip, it selects the observation closest to five minutes before scheduled departure within a 2.5–7.5 minute production window and stores at most one prediction candidate in `live_features`. The `/predict/live` endpoint reads from this table.
 
 Parquet is used for local Silver and Gold data. Neon Postgres stores historical features, live features, realtime observations, trip outcomes, and saved predictions.
 
@@ -112,7 +116,7 @@ Parquet is used for local Silver and Gold data. Neon Postgres stores historical 
 
 The project is built around six main components.
 
-> **Status (2026-09-29):** Historical ingestion, model training, inference, scheduled realtime observation collection, realtime ground-truth collection, and Pull Request CI are implemented. Full production traceability, automated model monitoring, and container CD from `main` are still in progress.
+> **Status (2026-09-30):** Historical ingestion, model training, inference, scheduled realtime observation collection, scheduled live feature generation, realtime ground-truth collection, and Pull Request CI are implemented. Full production traceability, automated model monitoring, and container CD from `main` are still in progress.
 
 ### A. Feature pipeline
 
@@ -205,6 +209,7 @@ stockholm-transit-ml/
 │   │   ├── run_koda_range.py
 │   │   ├── run_neon_to_hf.py
 │   │   ├── run_realtime_features.py
+│   │   ├── run_realtime_live_features.py
 │   │   ├── run_realtime_pipeline.py
 │   │   ├── run_realtime_to_neon.py
 │   │   └── run_trip_outcomes.py
@@ -461,13 +466,17 @@ Run the complete realtime pipeline locally:
 uv run python src/pipelines/run_realtime_pipeline.py
 ```
 
-The complete pipeline first stores the current line 19 observations in `realtime_observations`. It then finds observed trips that have passed their scheduled departure and do not yet have a stored outcome, fetches their trip details from the Trafiklab Trips API, and writes finalized outcomes to `trip_outcomes`.
+The complete pipeline first stores the current line 19 observations in `realtime_observations`. It then builds and validates canonical model features from the stored observations and writes eligible prediction candidates to `live_features`.
+
+Because the production collector runs every five minutes, the realtime feature step accepts observations within 2.5–7.5 minutes before scheduled departure and selects the observation closest to the five-minute prediction target for each trip. Trips already represented in `live_features` are excluded.
+
+Finally, the pipeline finds observed trips that have passed their scheduled departure and do not yet have a stored outcome, fetches their trip details from the Trafiklab Trips API, and writes finalized outcomes to `trip_outcomes`.
 
 For non-canceled trips, an outcome is only finalized when Trafiklab reports verified realtime data, a realtime departure exists, and that departure is at least five minutes old. `final_delay` is the reported departure delay at Rågsved. Canceled trips are stored with no meaningful final delay after the same grace period.
 
 In production, `docker/realtime-collector.Dockerfile` runs this combined pipeline as a Google Cloud Run Job. Google Cloud Scheduler triggers the job every five minutes. `DATABASE_URL` and `TRAFIKLAB_REALTIME_API_KEY` are supplied through a combined Google Secret Manager secret.
 
-The separate `run_realtime_features.py` pipeline converts Realtime data into the canonical feature schema, validates it, selects observations close to five minutes before departure, and writes prediction candidates to `live_features`. This pipeline is not currently part of the scheduled Cloud Run collector.
+The scheduled live feature step is implemented in `run_realtime_live_features.py`. The older `run_realtime_features.py` pipeline remains available for manual realtime feature runs and debugging.
 
 ---
 
@@ -663,7 +672,7 @@ check/remove duplicates across hour boundaries
 daily Gold
 ```
 
-The separate realtime feature pipeline uses the canonical feature validator to reject missing critical values, invalid numeric values, unknown directions, and duplicate observations. The scheduled realtime collector stores repeated snapshots as a time series in `realtime_observations`, where `trip_id + stop_id + source_timestamp` is used as the unique observation key.
+The realtime feature pipeline uses the canonical feature validator to reject missing critical values, invalid numeric values, unknown directions, and duplicate observations. The scheduled realtime collector stores repeated snapshots as a time series in `realtime_observations`, where `trip_id + stop_id + source_timestamp` is used as the unique observation key.
 
 ---
 
