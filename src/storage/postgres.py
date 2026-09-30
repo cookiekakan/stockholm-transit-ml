@@ -146,8 +146,39 @@ def create_tables():
     ON live_features(prediction_time DESC);
     """
 
+    realtime_observations_sql = """
+    CREATE TABLE IF NOT EXISTS realtime_observations (
+        observation_id BIGSERIAL PRIMARY KEY,
+
+        trip_id TEXT NOT NULL,
+        stop_id TEXT NOT NULL,
+
+        scheduled TIMESTAMPTZ NOT NULL,
+        realtime TIMESTAMPTZ,
+        delay DOUBLE PRECISION,
+
+        direction TEXT,
+        line TEXT,
+
+        canceled BOOLEAN NOT NULL DEFAULT FALSE,
+
+        ingested_at TIMESTAMPTZ NOT NULL,
+        source_timestamp TIMESTAMPTZ,
+        source TEXT NOT NULL DEFAULT 'realtime',
+
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+
+        UNIQUE (
+            trip_id,
+            stop_id,
+            source_timestamp
+        )
+    );
+    """
+
     with get_connection() as conn, conn.cursor() as cur:
         cur.execute(sql)
+        cur.execute(realtime_observations_sql)
 
     print("Database tables are ready.")
 
@@ -314,6 +345,111 @@ def replace_historical_features(df):
         f"Replaced historical features for "
         f"{service_date}: {len(rows)} rows."
     )
+
+
+def insert_realtime_observations(df):
+    if df.empty:
+        raise ValueError(
+            "Cannot insert an empty realtime observation dataset."
+        )
+
+    columns = [
+        "trip_id",
+        "stop_id",
+        "scheduled",
+        "realtime",
+        "delay",
+        "direction",
+        "line",
+        "canceled",
+        "ingested_at",
+        "source_timestamp",
+        "source",
+    ]
+
+    insert_df = df[columns].copy()
+
+    # Convert pandas NaN / NaT values to Python None
+    # so PostgreSQL can store them as NULL.
+    insert_df = (
+        insert_df
+        .astype(object)
+        .where(
+            pd.notna(insert_df),
+            None,
+        )
+    )
+
+    rows = list(
+        insert_df.itertuples(
+            index=False,
+            name=None,
+        )
+    )
+
+    sql = """
+    INSERT INTO realtime_observations (
+        trip_id,
+        stop_id,
+        scheduled,
+        realtime,
+        delay,
+        direction,
+        line,
+        canceled,
+        ingested_at,
+        source_timestamp,
+        source
+    )
+    VALUES (
+        %s, %s, %s, %s, %s,
+        %s, %s, %s, %s, %s,
+        %s
+    )
+    ON CONFLICT (
+        trip_id,
+        stop_id,
+        source_timestamp
+    )
+    DO UPDATE SET
+        scheduled = EXCLUDED.scheduled,
+        realtime = EXCLUDED.realtime,
+        delay = EXCLUDED.delay,
+        direction = EXCLUDED.direction,
+        line = EXCLUDED.line,
+        canceled = EXCLUDED.canceled,
+        source_timestamp = EXCLUDED.source_timestamp,
+        source = EXCLUDED.source
+    RETURNING observation_id;
+    """
+
+    observation_ids = []
+
+    with get_connection() as conn, conn.cursor() as cur:
+        for row in rows:
+            cur.execute(
+                sql,
+                row,
+            )
+
+            result = cur.fetchone()
+
+            if result is None:
+                raise RuntimeError(
+                    "Database did not return observation_id."
+                )
+
+            observation_ids.append(
+                result[0]
+            )
+
+    print(
+        f"Stored {len(observation_ids)} "
+        "realtime observation rows."
+    )
+
+    return observation_ids
+
 
 def insert_live_features(df):
     if df.empty:
