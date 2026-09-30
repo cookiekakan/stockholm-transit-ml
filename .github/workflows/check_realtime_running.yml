@@ -1,0 +1,17 @@
+name: check realtime ingestion
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "15 7 * * *" #ställs i kö 07:15
+      timezone: "Europe/Stockholm"
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true
+      - run: uv run python src/pipelines/monitor_realtime_ingest.py
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
