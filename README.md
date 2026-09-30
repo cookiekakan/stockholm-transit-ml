@@ -24,7 +24,11 @@ This is a **regression problem**.
 
 **Trafiklab Realtime API**
 
-Used for current departures and delays. The live pipeline provides features to the deployed prediction service.
+Used for current departures and delays. Repeated realtime snapshots are collected and stored in Neon Postgres as `realtime_observations`.
+
+**Trafiklab Trips API**
+
+Used after a train has passed Rågsved to collect the actual departure outcome. Verified realtime departure delays are stored in `trip_outcomes` and can later be used as ground truth for monitoring and future realtime training data.
 
 ### Historical data
 
@@ -44,6 +48,8 @@ Historical TripUpdates are processed as hourly partitions. Hourly Silver files a
 ## High-level architecture
 
 ```text
+Historical / training
+
 Trafiklab KoDa
 historical GTFS / GTFS-RT
         |
@@ -57,38 +63,48 @@ hourly Silver
 daily Gold
         |
         v
-multi-day training corpus
-        |
-        +----------------------+
-        |                      |
-        v                      |
-training pipeline              |
-        |                      |
-        v                      |
-Hugging Face Hub               |
-                               |
-Trafiklab Realtime API         |
-        |                      |
-        v                      |
-validation + features          |
-        |                      |
-        v                      |
-Neon Postgres -----------------+
+historical_features (Neon Postgres)
         |
         v
-FastAPI inference
+training pipeline
         |
         v
-prediction log
+Hugging Face Hub
         |
         v
-actual outcome
+FastAPI inference (Render)
         |
         v
-monitoring
+saved_predictions (Neon Postgres)
 ```
 
-Parquet is currently used for local Silver and Gold development data. Cloud-hosted Postgres will become the central store for production features, predictions, and traceability.
+```text
+Realtime / ground truth
+
+Cloud Scheduler (every 5 minutes)
+        |
+        v
+Cloud Run Job
+        |
+        v
+Trafiklab Realtime API
+        |
+        v
+realtime_observations (Neon Postgres)
+        |
+        v
+pending departed trips
+        |
+        v
+Trafiklab Trips API
+        |
+        v
+trip_outcomes (Neon Postgres)
+```
+
+A separate realtime feature pipeline can transform current Realtime data into the canonical model feature schema and store prediction candidates in `live_features`. The `/predict/live` endpoint reads from this table. This feature pipeline is not currently part of the scheduled Cloud Run collector.
+
+Parquet is used for local Silver and Gold data. Neon Postgres stores historical features, live features, realtime observations, trip outcomes, and saved predictions.
 
 ---
 
@@ -96,7 +112,7 @@ Parquet is currently used for local Silver and Gold development data. Cloud-host
 
 The project is built around six main components.
 
-> **Status (2026-09-29):** A–D are implemented. E (Monitoring) and F (CD) are not yet implemented.
+> **Status (2026-09-29):** Historical ingestion, model training, inference, scheduled realtime observation collection, realtime ground-truth collection, and Pull Request CI are implemented. Full production traceability, automated model monitoring, and container CD from `main` are still in progress.
 
 ### A. Feature pipeline
 
@@ -118,12 +134,13 @@ The project is built around six main components.
 A containerized FastAPI service with:
 
 ```text
-/predict
+/
 /health
-
+/predict
+/predict/live
 ```
 
-The service will load a versioned model, read current features, return a prediction, and run behind a public HTTPS endpoint.
+The service loads a pinned model version from Hugging Face Hub and runs behind a public HTTPS endpoint on Render. `/predict` accepts explicit feature values, while `/predict/live` reads the latest matching row from `live_features`.
 
 ### D. Traceability
 
@@ -134,15 +151,17 @@ Each production prediction must be traceable to:
 - git commit / container version
 - model version
 
-Predictions will be logged in Postgres.
+Predictions are logged in Postgres with the model version, model input values, prediction time, trip ID, service date, and predicted delay. Full traceability to the exact feature row and git/container version is still in progress.
 
 ### E. Monitoring
 
 The system will compare predictions with the actual observed outcome, calculate error metrics over time, visualize model quality, define degradation thresholds, and include automated data-quality checks.
 
+Automated collection of actual departure outcomes is implemented through `trip_outcomes`. Production prediction-vs-outcome metrics, visualizations, and degradation alerts are still in progress.
+
 ### F. CI/CD and code review
 
-GitHub Actions will run tests and linting on Pull Requests and build versioned container images from `main`.
+GitHub Actions runs Ruff and pytest on Pull Requests. Automated versioned container builds from `main` are not yet implemented.
 
 Changes to `main` are made through reviewed Pull Requests.
 
@@ -152,8 +171,16 @@ Changes to `main` are made through reviewed Pull Requests.
 
 ```text
 stockholm-transit-ml/
+├── .github/
+│   └── workflows/
+│       ├── ci.yml
+│       ├── koda_ingest.yml
+│       └── train-and-deploy.yml
 ├── data/
 ├── docker/
+│   ├── feature-pipeline.Dockerfile
+│   ├── inference.Dockerfile
+│   └── realtime-collector.Dockerfile
 ├── docs/
 ├── frontend/
 ├── models/
@@ -169,6 +196,7 @@ stockholm-transit-ml/
 │   │   ├── fetch_koda.py
 │   │   ├── fetch_koda_static.py
 │   │   ├── fetch_realtime.py
+│   │   ├── fetch_trip_details.py
 │   │   └── inspect_koda.py
 │   ├── pipelines/
 │   │   ├── koda_daily_ingest.py
@@ -176,7 +204,10 @@ stockholm-transit-ml/
 │   │   ├── run_koda_day.py
 │   │   ├── run_koda_range.py
 │   │   ├── run_neon_to_hf.py
-│   │   └── run_realtime_features.py
+│   │   ├── run_realtime_features.py
+│   │   ├── run_realtime_pipeline.py
+│   │   ├── run_realtime_to_neon.py
+│   │   └── run_trip_outcomes.py
 │   ├── scripts/
 │   │   └── show_hf_revision.py
 │   ├── storage/
@@ -186,7 +217,8 @@ stockholm-transit-ml/
 │   │   ├── build_training_corpus.py
 │   │   ├── build_training_dataset.py
 │   │   ├── transform_koda.py
-│   │   └── transform_realtime.py
+│   │   ├── transform_realtime.py
+│   │   └── transform_trip_outcome.py
 │   └── stockholm_transit_ml/
 │       └── __init__.py
 ├── tests/
@@ -314,17 +346,14 @@ uv run python src/pipelines/run_koda_range.py \
 
 `--start-date` and `--end-date` are inclusive.
 
-The range runner calls `run_koda_day.py` once for each date. After all requested days are available, it builds the combined multi-day training corpus.
+The range runner calls `run_koda_day.py` once for each date. After a day has been processed successfully, its daily Gold dataset is transformed into the canonical feature schema and loaded into the `historical_features` table in Neon Postgres.
 
 ```text
-2026-08-18 -> daily Gold
-2026-08-19 -> daily Gold
-2026-08-20 -> daily Gold
+2026-08-18 -> daily Gold -> historical_features
+2026-08-19 -> daily Gold -> historical_features
+2026-08-20 -> daily Gold -> historical_features
 ...
-2026-08-24 -> daily Gold
-                  |
-                  v
-          multi-day corpus
+2026-08-24 -> daily Gold -> historical_features
 ```
 
 Because each day runner is restart-safe, the same range command can be rerun after an interruption without reprocessing completed hourly Silver partitions.
@@ -414,19 +443,31 @@ Fetch one realtime snapshot:
 uv run python src/ingestion/fetch_realtime.py
 ```
 
-Run the realtime collector:
-
-```bash
-uv run python src/ingestion/run_realtime_collector.py
-```
-
 Run the current realtime Bronze-to-Silver transformation:
 
 ```bash
 uv run python src/transformation/transform_realtime.py
 ```
 
-The realtime pipeline will later be aligned with the historical feature schema and connected to Postgres.
+Run one realtime snapshot through transformation and store it in Neon:
+
+```bash
+uv run python src/pipelines/run_realtime_to_neon.py
+```
+
+Run the complete realtime pipeline locally:
+
+```bash
+uv run python src/pipelines/run_realtime_pipeline.py
+```
+
+The complete pipeline first stores the current line 19 observations in `realtime_observations`. It then finds observed trips that have passed their scheduled departure and do not yet have a stored outcome, fetches their trip details from the Trafiklab Trips API, and writes finalized outcomes to `trip_outcomes`.
+
+For non-canceled trips, an outcome is only finalized when Trafiklab reports verified realtime data, a realtime departure exists, and that departure is at least five minutes old. `final_delay` is the reported departure delay at Rågsved. Canceled trips are stored with no meaningful final delay after the same grace period.
+
+In production, `docker/realtime-collector.Dockerfile` runs this combined pipeline as a Google Cloud Run Job. Google Cloud Scheduler triggers the job every five minutes. `DATABASE_URL` and `TRAFIKLAB_REALTIME_API_KEY` are supplied through a combined Google Secret Manager secret.
+
+The separate `run_realtime_features.py` pipeline converts Realtime data into the canonical feature schema, validates it, selects observations close to five minutes before departure, and writes prediction candidates to `live_features`. This pipeline is not currently part of the scheduled Cloud Run collector.
 
 ---
 
@@ -455,9 +496,10 @@ The API loads the model automatically from Hugging Face Hub on startup (see "Sta
 ```python
 import pickle
 
-with open("model.pkl", "rb") as f:
-    model = pickle.load(f)
+with open("models/model.pkl", "rb") as f:
+    saved = pickle.load(f)
 
+model = saved["model"]
 predictions = model.predict(X_new)  # replace X_new with your actual input data
 ```
 
@@ -477,9 +519,10 @@ On startup, the API downloads the pinned model version from Hugging Face Hub.
 
 | Method | Path | Description |
 |---|---|---|
+| GET | `/` | Simple web form for testing predictions |
 | GET | `/health` | Health check |
-| POST | `/predict` | Predict delay for a trip |
-| GET | `/frontend` | Simple web form for testing predictions |
+| POST | `/predict` | Predict delay from supplied feature values |
+| POST | `/predict/live` | Predict using the latest stored live features for a direction |
 
 ### Example request
 
@@ -492,7 +535,8 @@ POST /predict
   "scheduled_hour": 12,
   "weekday": 4,
   "is_weekend": 0,
-  "travel_direction_code": 1
+  "travel_direction_code": 1,
+  "service_date": "2026-09-29"
 }
 ```
 
@@ -534,25 +578,40 @@ The historical training dataset is built from Trafiklab KoDa GTFS Static and GTF
 |---|---|---|
 | `service_date` | Identifier / temporal metadata | The traffic service date for the trip. This is important when combining several days because `trip_id` should not be assumed to be globally unique across dates. |
 | `trip_id` | Identifier | GTFS identifier for the specific trip. Used to group observations belonging to the same journey. |
-| `stop_id` | Identifier / possible categorical feature | GTFS stop/platform ID at Rågsved. It can later be used to distinguish platform or direction. |
+| `stop_id` | Identifier / direction source | GTFS stop/platform ID at Rågsved. The historical feature pipeline maps the stop ID to the canonical travel direction. |
 | `prediction_time` | Metadata | Timestamp of the observation selected for prediction, approximately five minutes before scheduled departure. |
-| `scheduled_departure` | Temporal source | Scheduled departure time from GTFS Static. Time-based model features such as hour or weekday can be derived from this column. |
+| `scheduled_departure` | Temporal source | Scheduled departure time from GTFS Static. Time-based model features are derived from this column. |
 | `minutes_to_departure` | Model feature | Number of minutes remaining until scheduled departure at prediction time. The current dataset only accepts observations close to five minutes before departure. |
 | `current_delay` | Model feature | Delay reported by Trafiklab at prediction time, in seconds. |
+| `travel_direction` | Derived metadata | Canonical direction: `towards_hagsatra` or `towards_city`. |
+| `travel_direction_code` | Model feature | Numeric representation of the canonical travel direction. |
+| `scheduled_hour` | Model feature | Scheduled departure hour in Europe/Stockholm local time. |
+| `weekday` | Model feature | Scheduled departure weekday, where Monday is 0 and Sunday is 6. |
+| `is_weekend` | Model feature | Integer flag derived from `weekday`. |
 | `target_time` | Target metadata | First timestamp where the final observed delay value becomes known. |
 | `final_delay` | Target | Final observed delay after scheduled departure, in seconds. This is the value the model should predict. |
 | `target_minutes_after_departure` | Target metadata | Number of minutes after scheduled departure before the final delay value became known. Used for validation and later monitoring, not as model input. |
 
-Additional model features can be derived from the existing timestamps, for example:
+The current model uses exactly these six input features:
 
 ```text
+current_delay
+minutes_to_departure
 scheduled_hour
-scheduled_minute
 weekday
 is_weekend
+travel_direction_code
 ```
 
 Columns that describe the outcome after prediction time, such as `final_delay`, `target_time`, and `target_minutes_after_departure`, must not be used as model inputs because that would introduce data leakage.
+
+### Current model training
+
+The training pipeline reads only from `historical_features` in Neon Postgres. The current model is a `RandomForestRegressor` tuned with `RandomizedSearchCV`. Training and test data are split chronologically by `service_date`, and cross-validation also uses chronological service-date splits.
+
+Evaluation includes R², MAE, RMSE, and a baseline that predicts `final_delay = current_delay`. The training pipeline saves the model and metrics locally, generates the model card, and uploads a new model version to Hugging Face Hub only when its test MAE is better than the currently published model.
+
+Model training can be started manually through the `train-and-deploy.yml` GitHub Actions workflow.
 
 ### Prediction-time filtering
 
@@ -604,7 +663,7 @@ check/remove duplicates across hour boundaries
 daily Gold
 ```
 
-These duplicate checks currently apply specifically to the KoDa historical pipeline. The realtime production pipeline will use corresponding validation rules when its feature schema is aligned with the historical pipeline.
+The separate realtime feature pipeline uses the canonical feature validator to reject missing critical values, invalid numeric values, unknown directions, and duplicate observations. The scheduled realtime collector stores repeated snapshots as a time series in `realtime_observations`, where `trip_id + stop_id + source_timestamp` is used as the unique observation key.
 
 ---
 
@@ -627,11 +686,15 @@ A ticket is complete when:
 
 | Component | Service |
 |---|---|
-| Code, PRs and CI/CD | GitHub |
+| Code, Pull Requests and CI | GitHub / GitHub Actions |
 | Database | Neon Postgres |
 | Model registry | Hugging Face Hub |
 | Inference service | FastAPI |
-| Deployment | Render |
+| Inference deployment | Render |
+| Realtime job execution | Google Cloud Run Jobs |
+| Realtime scheduling | Google Cloud Scheduler |
+| Container registry | Google Artifact Registry |
+| Secrets for realtime job | Google Secret Manager |
 | Containers | Docker |
 | Data source | Trafiklab |
 
