@@ -4,6 +4,8 @@ import sys
 import time
 from pathlib import Path
 
+import psycopg
+
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(PROJECT_ROOT))
 
@@ -36,32 +38,124 @@ from src.pipelines.run_realtime_to_neon import (
 from src.pipelines.run_trip_outcomes import (
     main as run_trip_outcomes,
 )
+from src.storage.postgres import (
+    create_pipeline_runs_table,
+    finish_pipeline_run,
+    start_pipeline_run,
+)
 
 
 def main():
     started = time.perf_counter()
 
+    run_id = None
+
+    observations_stored = 0
+    live_features_stored = 0
+    outcomes = {
+        "finalized": 0,
+        "skipped": 0,
+        "failed": 0,
+    }
+
+    try:
+        create_pipeline_runs_table()
+
+        run_id = start_pipeline_run(
+            "realtime_pipeline"
+        )
+    except (psycopg.Error, RuntimeError) as exc:
+        print(
+            "WARNING: Could not start pipeline monitoring: "
+            f"{type(exc).__name__}: {exc}",
+            file=sys.stderr,
+        )
+
     print("Starting realtime pipeline.")
 
-    print()
-    print("=== Realtime collector ===")
-    run_realtime_collector()
+    try:
+        print()
+        print("=== Realtime collector ===")
+        observations_stored = (
+            run_realtime_collector()
+        )
 
-    print()
-    print("=== Live feature builder ===")
-    run_realtime_live_features()
+        print()
+        print("=== Live feature builder ===")
+        live_features_stored = (
+            run_realtime_live_features()
+        )
 
-    print()
-    print("=== Trip outcome finalizer ===")
-    run_trip_outcomes()
+        print()
+        print("=== Trip outcome finalizer ===")
+        outcomes = run_trip_outcomes()
 
-    elapsed = time.perf_counter() - started
+        elapsed = (
+            time.perf_counter()
+            - started
+        )
 
-    print()
-    print(
-        f"Realtime pipeline finished in "
-        f"{elapsed:.2f} seconds."
-    )
+        status = (
+            "PARTIAL"
+            if outcomes["failed"] > 0
+            else "SUCCESS"
+        )
+
+        if run_id is not None:
+            try:
+                finish_pipeline_run(
+                    run_id,
+                    status=status,
+                    runtime_seconds=elapsed,
+                    observations_stored=observations_stored,
+                    live_features_stored=live_features_stored,
+                    outcomes_finalized=outcomes["finalized"],
+                    outcomes_skipped=outcomes["skipped"],
+                    outcomes_failed=outcomes["failed"],
+                )
+            except (psycopg.Error, RuntimeError) as exc:
+                print(
+                    "WARNING: Could not finish pipeline monitoring: "
+                    f"{type(exc).__name__}: {exc}",
+                    file=sys.stderr,
+                )
+
+        print()
+        print(
+            f"Realtime pipeline finished in "
+            f"{elapsed:.2f} seconds."
+        )
+
+    except (psycopg.Error, RuntimeError) as exc:
+        elapsed = (
+            time.perf_counter()
+            - started
+        )
+
+        if run_id is not None:
+            try:
+                finish_pipeline_run(
+                    run_id,
+                    status="FAILED",
+                    runtime_seconds=elapsed,
+                    observations_stored=observations_stored,
+                    live_features_stored=live_features_stored,
+                    outcomes_finalized=outcomes["finalized"],
+                    outcomes_skipped=outcomes["skipped"],
+                    outcomes_failed=outcomes["failed"],
+                    error_message=(
+                        f"{type(exc).__name__}: {exc}"
+                    ),
+                )
+            except (psycopg.Error, RuntimeError) as monitoring_exc:
+                print(
+                    "WARNING: Could not record pipeline failure: "
+                    f"{type(monitoring_exc).__name__}: "
+                    f"{monitoring_exc}",
+                    file=sys.stderr,
+                )
+
+        raise
 
 
 if __name__ == "__main__":

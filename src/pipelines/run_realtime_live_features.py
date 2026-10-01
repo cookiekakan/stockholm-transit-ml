@@ -30,7 +30,7 @@ def main():
             "No eligible realtime observations "
             "for live features."
         )
-        return
+        return 0
 
     print(
         f"Eligible realtime observations: "
@@ -60,7 +60,7 @@ def main():
         print(
             "No realtime prediction candidates found."
         )
-        return
+        return 0
 
     feature_ids = insert_live_features(
         candidates
@@ -70,6 +70,8 @@ def main():
         f"Realtime live feature builder finished. "
         f"Stored {len(feature_ids)} feature rows."
     )
+
+    return len(feature_ids)
 
 
 if __name__ == "__main__":

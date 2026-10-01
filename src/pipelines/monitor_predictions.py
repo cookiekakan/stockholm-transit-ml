@@ -70,6 +70,19 @@ ORDER BY p.service_date, p.trip_id
 """
 
 
+CREATE_DAILY_METRICS_TABLE_SQL = """
+CREATE TABLE IF NOT EXISTS monitoring_daily_metrics (
+    service_date    DATE PRIMARY KEY,
+    scored_trips    INTEGER NOT NULL,
+    model_mae       DOUBLE PRECISION NOT NULL,
+    naive_mae       DOUBLE PRECISION NOT NULL,
+    bias            DOUBLE PRECISION NOT NULL,
+    status          TEXT NOT NULL,
+    calculated_at   TIMESTAMPTZ NOT NULL DEFAULT NOW()
+)
+"""
+
+
 def score(conn) -> list[dict]:
     with conn.cursor() as cur:
         cur.execute(SCORE_SQL)
@@ -80,6 +93,11 @@ def score(conn) -> list[dict]:
 def create_table(conn) -> None:
     with conn.cursor() as cur:
         cur.execute(CREATE_TABLE_SQL)
+
+
+def create_daily_metrics_table(conn) -> None:
+    with conn.cursor() as cur:
+        cur.execute(CREATE_DAILY_METRICS_TABLE_SQL)
 
 
 STORE_SQL = """
@@ -116,36 +134,197 @@ def store(conn, rows: list[dict]) -> int:
     return len(rows)
 
 
+STORE_DAILY_METRIC_SQL = """
+INSERT INTO monitoring_daily_metrics (
+    service_date,
+    scored_trips,
+    model_mae,
+    naive_mae,
+    bias,
+    status
+)
+VALUES (
+    %(service_date)s,
+    %(n)s,
+    %(model_mae)s,
+    %(naive_mae)s,
+    %(bias)s,
+    %(status)s
+)
+ON CONFLICT (service_date)
+DO UPDATE SET
+    scored_trips = EXCLUDED.scored_trips,
+    model_mae = EXCLUDED.model_mae,
+    naive_mae = EXCLUDED.naive_mae,
+    bias = EXCLUDED.bias,
+    status = EXCLUDED.status,
+    calculated_at = NOW()
+"""
+
+
+def store_daily_metrics(
+    conn,
+    metrics: list[dict],
+) -> int:
+    if not metrics:
+        return 0
+
+    with conn.cursor() as cur:
+        cur.executemany(
+            STORE_DAILY_METRIC_SQL,
+            metrics,
+        )
+
+    return len(metrics)
+
+
+def calculate_metrics(rows: list[dict]) -> dict:
+    if not rows:
+        return {
+            "n": 0,
+            "model_mae": None,
+            "naive_mae": None,
+            "bias": None,
+            "status": "NO_DATA",
+        }
+
+    n = len(rows)
+
+    model_mae = (
+        sum(abs(r["error"]) for r in rows)
+        / n
+    )
+
+    naive_mae = (
+        sum(abs(r["naive_error"]) for r in rows)
+        / n
+    )
+
+    bias = (
+        sum(r["error"] for r in rows)
+        / n
+    )
+
+    if n < 5:
+        status = "INSUFFICIENT_DATA"
+    elif model_mae > naive_mae:
+        status = "DEGRADED"
+    else:
+        status = "OK"
+
+    return {
+        "n": n,
+        "model_mae": model_mae,
+        "naive_mae": naive_mae,
+        "bias": bias,
+        "status": status,
+    }
+
+
+def calculate_daily_metrics(rows: list[dict]) -> list[dict]:
+    grouped = {}
+
+    for row in rows:
+        service_date = row["service_date"]
+
+        grouped.setdefault(
+            service_date,
+            [],
+        ).append(row)
+
+    daily_metrics = []
+
+    for service_date, day_rows in sorted(grouped.items()):
+        metrics = calculate_metrics(day_rows)
+
+        daily_metrics.append(
+            {
+                "service_date": service_date,
+                **metrics,
+            }
+        )
+
+    return daily_metrics
+
+
 def main() -> None:
     with get_connection() as conn:
         create_table(conn)
+        create_daily_metrics_table(conn)
+
         rows = score(conn)
-        n_stored = store(conn, rows)
+
+        _n_stored = store(
+            conn,
+            rows,
+        )
+
+        daily_metrics = calculate_daily_metrics(
+            rows
+        )
+
+        _n_daily = store_daily_metrics(
+            conn,
+            daily_metrics,
+        )
 
     if not rows:
-        print("no scored trips -- no saved prediction has a final delay yet")
+        print(
+            "No scored trips -- no saved prediction "
+            "has a final delay yet."
+        )
         return
 
-    print(f"{'service_date':12} {'trip_id':>20} {'model':>8} "
-          f"{'predicted':>10} {'actual':>10} {'error':>8}")
+    latest_metrics = daily_metrics[-1]
+
+    print(
+        f"{'service_date':12} "
+        f"{'trip_id':>20} "
+        f"{'model':>8} "
+        f"{'predicted':>10} "
+        f"{'actual':>10} "
+        f"{'error':>8}"
+    )
+
     for r in rows:
-        print(f"{r['service_date']!s:12} {r['trip_id']:>20} "
-              f"{str(r['model_version'])[:8]:>8} {r['predicted_delay']:>10.1f} "
-              f"{r['final_delay']:>10.1f} {r['error']:>8.1f}")
+        print(
+            f"{r['service_date']!s:12} "
+            f"{r['trip_id']:>20} "
+            f"{str(r['model_version'])[:8]:>8} "
+            f"{r['predicted_delay']:>10.1f} "
+            f"{r['final_delay']:>10.1f} "
+            f"{r['error']:>8.1f}"
+        )
 
-    print(f"\n{len(rows)} scored trips, wrote {n_stored} rows to monitor_predictions")
+    print()
+    print(
+    f"Scored trips for latest service date: "
+    f"{latest_metrics['n']}"
+)
+    print(
+        f"Model MAE:   "
+        f"{latest_metrics['model_mae']:.2f} s"
+    )
+    print(
+        f"Naive MAE:   "
+        f"{latest_metrics['naive_mae']:.2f} s"
+    )
+    print(
+        f"Bias:        "
+        f"{latest_metrics['bias']:+.2f} s"
+    )
+    print(
+        f"Status:      "
+        f"{latest_metrics['status']}"
+    )
 
-    # mae = sum(abs(r["error"]) for r in rows) / len(rows)
-    # naive_mae = sum(abs(r["naive_error"]) for r in rows) / len(rows)
-    # bias = sum(r["error"] for r in rows) / len(rows)
-    # worst = max(rows, key=lambda r: abs(r["error"]))
-
-    # print(f"\n{len(rows)} scored trips")
-    # print(f"model MAE  {mae:.1f} s   (bias {bias:+.1f} s)")
-    # print(f"naive MAE  {naive_mae:.1f} s   (current_delay as prediction)")
-    # print(f"worst trip {worst['trip_id']} on {worst['service_date']}  "
-    #       f"off by {abs(worst['error']):.1f} s")
-
+    if latest_metrics["status"] == "DEGRADED":
+        print(
+            "Model degradation detected: "
+            "model MAE is worse than naive baseline.",
+            file=sys.stderr,
+        )
+        sys.exit(1)
 
 if __name__ == "__main__":
     main()
