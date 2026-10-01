@@ -4,7 +4,11 @@ from pathlib import Path
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PROJECT_ROOT))
 
-from src.pipelines.monitor_predictions import calculate_metrics
+from src.pipelines import monitor_predictions
+from src.pipelines.monitor_predictions import (
+    calculate_daily_metrics,
+    calculate_metrics,
+)
 
 
 def test_calculate_metrics_no_data():
@@ -64,3 +68,95 @@ def test_calculate_metrics_degraded():
     assert metrics["model_mae"] == 100
     assert metrics["naive_mae"] == 20
     assert metrics["status"] == "DEGRADED"
+
+def test_calculate_daily_metrics_groups_by_service_date():
+    rows = [
+        {
+            "service_date": "2026-09-29",
+            "error": 10,
+            "naive_error": 20,
+        },
+        {
+            "service_date": "2026-09-29",
+            "error": -20,
+            "naive_error": -30,
+        },
+        {
+            "service_date": "2026-09-30",
+            "error": 5,
+            "naive_error": 15,
+        },
+    ]
+
+    metrics = calculate_daily_metrics(rows)
+
+    assert len(metrics) == 2
+
+    assert metrics[0]["service_date"] == "2026-09-29"
+    assert metrics[0]["n"] == 2
+
+    assert metrics[1]["service_date"] == "2026-09-30"
+    assert metrics[1]["n"] == 1
+
+
+def test_calculate_daily_metrics_empty():
+    assert calculate_daily_metrics([]) == []
+
+
+def test_main_handles_no_scored_trips(
+    monkeypatch,
+    capsys,
+):
+    class DummyConnection:
+        def __enter__(self):
+            return object()
+
+        def __exit__(
+            self,
+            exc_type,
+            exc_value,
+            traceback,
+        ):
+            return False
+
+    monkeypatch.setattr(
+        monitor_predictions,
+        "get_connection",
+        lambda: DummyConnection(),
+    )
+
+    monkeypatch.setattr(
+        monitor_predictions,
+        "create_table",
+        lambda conn: None,
+    )
+
+    monkeypatch.setattr(
+        monitor_predictions,
+        "create_daily_metrics_table",
+        lambda conn: None,
+    )
+
+    monkeypatch.setattr(
+        monitor_predictions,
+        "score",
+        lambda conn: [],
+    )
+
+    monkeypatch.setattr(
+        monitor_predictions,
+        "store",
+        lambda conn, rows: 0,
+    )
+
+    monkeypatch.setattr(
+        monitor_predictions,
+        "store_daily_metrics",
+        lambda conn, metrics: 0,
+    )
+
+    monitor_predictions.main()
+
+    output = capsys.readouterr().out
+
+    assert "No scored trips" in output

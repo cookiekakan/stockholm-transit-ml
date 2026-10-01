@@ -268,14 +268,14 @@ def main() -> None:
             daily_metrics,
         )
 
-    latest_metrics = daily_metrics[-1]
-
     if not rows:
         print(
             "No scored trips -- no saved prediction "
             "has a final delay yet."
         )
         return
+
+    latest_metrics = daily_metrics[-1]
 
     print(
         f"{'service_date':12} "
@@ -297,7 +297,10 @@ def main() -> None:
         )
 
     print()
-    print(f"Scored trips: {latest_metrics['n']}")
+    print(
+    f"Scored trips for latest service date: "
+    f"{latest_metrics['n']}"
+)
     print(
         f"Model MAE:   "
         f"{latest_metrics['model_mae']:.2f} s"

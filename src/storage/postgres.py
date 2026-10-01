@@ -953,18 +953,22 @@ def get_monitoring_daily_metrics(limit=30):
     LIMIT %s;
     """
 
-    with get_connection() as conn, conn.cursor() as cur:
-        cur.execute(
-            sql,
-            (limit,),
-        )
+    try:
+        with get_connection() as conn, conn.cursor() as cur:
+            cur.execute(
+                sql,
+                (limit,),
+            )
 
-        rows = cur.fetchall()
+            rows = cur.fetchall()
 
-        columns = [
-            column.name
-            for column in cur.description
-        ]
+            columns = [
+                column.name
+                for column in cur.description
+            ]
+
+    except psycopg.errors.UndefinedTable:
+        return []
 
     return [
         dict(
@@ -981,23 +985,15 @@ def get_monitoring_daily_metrics(limit=30):
 def get_realtime_ingest_status():
     sql = """
     SELECT
-        COUNT(*) FILTER (
-            WHERE ingested_at >= NOW() - INTERVAL '24 hours'
-        ) AS rows_last_24h,
+        COUNT(*) AS rows_last_24h,
         MAX(ingested_at) AS last_ingested_at
-    FROM realtime_observations;
+    FROM realtime_observations
+    WHERE ingested_at >= NOW() - INTERVAL '24 hours';
     """
 
     with get_connection() as conn, conn.cursor() as cur:
         cur.execute(sql)
         row = cur.fetchone()
-
-    if row is None:
-        return {
-            "status": "NO_DATA",
-            "rows_last_24h": 0,
-            "last_ingested_at": None,
-        }
 
     rows_last_24h, last_ingested_at = row
 
@@ -1126,29 +1122,32 @@ def get_latest_pipeline_run(
         live_features_stored,
         outcomes_finalized,
         outcomes_skipped,
-        outcomes_failed,
-        error_message
+        outcomes_failed
     FROM pipeline_runs
     WHERE pipeline_name = %s
     ORDER BY started_at DESC
     LIMIT 1;
     """
 
-    with get_connection() as conn, conn.cursor() as cur:
-        cur.execute(
-            sql,
-            (pipeline_name,),
-        )
+    try:
+        with get_connection() as conn, conn.cursor() as cur:
+            cur.execute(
+                sql,
+                (pipeline_name,),
+            )
 
-        row = cur.fetchone()
+            row = cur.fetchone()
 
-        if row is None:
-            return None
+            if row is None:
+                return None
 
-        columns = [
-            column.name
-            for column in cur.description
-        ]
+            columns = [
+                column.name
+                for column in cur.description
+            ]
+
+    except psycopg.errors.UndefinedTable:
+        return None
 
     return dict(
         zip(
@@ -1157,7 +1156,6 @@ def get_latest_pipeline_run(
             strict=True,
         )
     )
-
 
 def get_koda_pipeline_status():
     sql = """

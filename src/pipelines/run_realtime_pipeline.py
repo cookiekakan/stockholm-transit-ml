@@ -4,6 +4,8 @@ import sys
 import time
 from pathlib import Path
 
+import psycopg
+
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(PROJECT_ROOT))
 
@@ -46,11 +48,7 @@ from src.storage.postgres import (
 def main():
     started = time.perf_counter()
 
-    create_pipeline_runs_table()
-
-    run_id = start_pipeline_run(
-        "realtime_pipeline"
-    )
+    run_id = None
 
     observations_stored = 0
     live_features_stored = 0
@@ -59,6 +57,19 @@ def main():
         "skipped": 0,
         "failed": 0,
     }
+
+    try:
+        create_pipeline_runs_table()
+
+        run_id = start_pipeline_run(
+            "realtime_pipeline"
+        )
+    except (psycopg.Error, RuntimeError) as exc:
+        print(
+            "WARNING: Could not start pipeline monitoring: "
+            f"{type(exc).__name__}: {exc}",
+            file=sys.stderr,
+        )
 
     print("Starting realtime pipeline.")
 
@@ -90,16 +101,24 @@ def main():
             else "SUCCESS"
         )
 
-        finish_pipeline_run(
-            run_id,
-            status=status,
-            runtime_seconds=elapsed,
-            observations_stored=observations_stored,
-            live_features_stored=live_features_stored,
-            outcomes_finalized=outcomes["finalized"],
-            outcomes_skipped=outcomes["skipped"],
-            outcomes_failed=outcomes["failed"],
-        )
+        if run_id is not None:
+            try:
+                finish_pipeline_run(
+                    run_id,
+                    status=status,
+                    runtime_seconds=elapsed,
+                    observations_stored=observations_stored,
+                    live_features_stored=live_features_stored,
+                    outcomes_finalized=outcomes["finalized"],
+                    outcomes_skipped=outcomes["skipped"],
+                    outcomes_failed=outcomes["failed"],
+                )
+            except (psycopg.Error, RuntimeError) as exc:
+                print(
+                    "WARNING: Could not finish pipeline monitoring: "
+                    f"{type(exc).__name__}: {exc}",
+                    file=sys.stderr,
+                )
 
         print()
         print(
@@ -107,25 +126,34 @@ def main():
             f"{elapsed:.2f} seconds."
         )
 
-    except Exception as exc:
+    except (psycopg.Error, RuntimeError) as exc:
         elapsed = (
             time.perf_counter()
             - started
         )
 
-        finish_pipeline_run(
-            run_id,
-            status="FAILED",
-            runtime_seconds=elapsed,
-            observations_stored=observations_stored,
-            live_features_stored=live_features_stored,
-            outcomes_finalized=outcomes["finalized"],
-            outcomes_skipped=outcomes["skipped"],
-            outcomes_failed=outcomes["failed"],
-            error_message=(
-                f"{type(exc).__name__}: {exc}"
-            ),
-        )
+        if run_id is not None:
+            try:
+                finish_pipeline_run(
+                    run_id,
+                    status="FAILED",
+                    runtime_seconds=elapsed,
+                    observations_stored=observations_stored,
+                    live_features_stored=live_features_stored,
+                    outcomes_finalized=outcomes["finalized"],
+                    outcomes_skipped=outcomes["skipped"],
+                    outcomes_failed=outcomes["failed"],
+                    error_message=(
+                        f"{type(exc).__name__}: {exc}"
+                    ),
+                )
+            except (psycopg.Error, RuntimeError) as monitoring_exc:
+                print(
+                    "WARNING: Could not record pipeline failure: "
+                    f"{type(monitoring_exc).__name__}: "
+                    f"{monitoring_exc}",
+                    file=sys.stderr,
+                )
 
         raise
 
