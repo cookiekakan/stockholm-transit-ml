@@ -513,6 +513,8 @@ The workflow runs once per hour from 08:15 through 16:15 Europe/Stockholm time. 
 
 Predictions created by the API are stored in `saved_predictions` and can later be matched with finalized outcomes for monitoring.
 
+The workflow runs at 15 minutes past each hour from 08:15 to 16:15 Europe/Stockholm time and creates one prediction for each of the two travel directions per run.
+
 ### Realtime ingestion monitoring
 
 `.github/workflows/check_realtime_running.yml` runs once per day and executes `monitor_realtime_ingest.py`.
