@@ -932,5 +932,329 @@ def get_latest_live_features(travel_direction_code):
     
     return live_features
 
+
+def get_monitoring_daily_metrics(limit=30):
+    if limit < 1:
+        raise ValueError(
+            "Monitoring metrics limit must be at least 1."
+        )
+
+    sql = """
+    SELECT
+        service_date,
+        scored_trips,
+        model_mae,
+        naive_mae,
+        bias,
+        status,
+        calculated_at
+    FROM monitoring_daily_metrics
+    ORDER BY service_date DESC
+    LIMIT %s;
+    """
+
+    with get_connection() as conn, conn.cursor() as cur:
+        cur.execute(
+            sql,
+            (limit,),
+        )
+
+        rows = cur.fetchall()
+
+        columns = [
+            column.name
+            for column in cur.description
+        ]
+
+    return [
+        dict(
+            zip(
+                columns,
+                row,
+                strict=True,
+            )
+        )
+        for row in rows
+    ]
+
+
+def get_realtime_ingest_status():
+    sql = """
+    SELECT
+        COUNT(*) FILTER (
+            WHERE ingested_at >= NOW() - INTERVAL '24 hours'
+        ) AS rows_last_24h,
+        MAX(ingested_at) AS last_ingested_at
+    FROM realtime_observations;
+    """
+
+    with get_connection() as conn, conn.cursor() as cur:
+        cur.execute(sql)
+        row = cur.fetchone()
+
+    if row is None:
+        return {
+            "status": "NO_DATA",
+            "rows_last_24h": 0,
+            "last_ingested_at": None,
+        }
+
+    rows_last_24h, last_ingested_at = row
+
+    status = (
+        "OK"
+        if rows_last_24h > 0
+        else "NO_DATA"
+    )
+
+    return {
+        "status": status,
+        "rows_last_24h": rows_last_24h,
+        "last_ingested_at": last_ingested_at,
+    }
+
+
+
+def create_pipeline_runs_table():
+    sql = """
+    CREATE TABLE IF NOT EXISTS pipeline_runs (
+        run_id BIGSERIAL PRIMARY KEY,
+        pipeline_name TEXT NOT NULL,
+        started_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        finished_at TIMESTAMPTZ,
+        status TEXT NOT NULL,
+        runtime_seconds DOUBLE PRECISION,
+        observations_stored INTEGER,
+        live_features_stored INTEGER,
+        outcomes_finalized INTEGER,
+        outcomes_skipped INTEGER,
+        outcomes_failed INTEGER,
+        error_message TEXT
+    );
+    """
+
+    with get_connection() as conn, conn.cursor() as cur:
+        cur.execute(sql)
+
+
+def start_pipeline_run(
+    pipeline_name: str,
+) -> int:
+    sql = """
+    INSERT INTO pipeline_runs (
+        pipeline_name,
+        status
+    )
+    VALUES (
+        %s,
+        'RUNNING'
+    )
+    RETURNING run_id;
+    """
+
+    with get_connection() as conn, conn.cursor() as cur:
+        cur.execute(
+            sql,
+            (pipeline_name,),
+        )
+        row = cur.fetchone()
+
+    if row is None:
+        raise RuntimeError(
+            "Database did not return pipeline run ID."
+        )
+
+    return row[0]
+
+
+def finish_pipeline_run(
+    run_id: int,
+    *,
+    status: str,
+    runtime_seconds: float,
+    observations_stored: int,
+    live_features_stored: int,
+    outcomes_finalized: int,
+    outcomes_skipped: int,
+    outcomes_failed: int,
+    error_message: str | None = None,
+):
+    sql = """
+    UPDATE pipeline_runs
+    SET
+        finished_at = NOW(),
+        status = %s,
+        runtime_seconds = %s,
+        observations_stored = %s,
+        live_features_stored = %s,
+        outcomes_finalized = %s,
+        outcomes_skipped = %s,
+        outcomes_failed = %s,
+        error_message = %s
+    WHERE run_id = %s;
+    """
+
+    with get_connection() as conn, conn.cursor() as cur:
+        cur.execute(
+            sql,
+            (
+                status,
+                runtime_seconds,
+                observations_stored,
+                live_features_stored,
+                outcomes_finalized,
+                outcomes_skipped,
+                outcomes_failed,
+                error_message,
+                run_id,
+            ),
+        )
+
+
+def get_latest_pipeline_run(
+    pipeline_name="realtime_pipeline",
+):
+    sql = """
+    SELECT
+        run_id,
+        pipeline_name,
+        started_at,
+        finished_at,
+        status,
+        runtime_seconds,
+        observations_stored,
+        live_features_stored,
+        outcomes_finalized,
+        outcomes_skipped,
+        outcomes_failed,
+        error_message
+    FROM pipeline_runs
+    WHERE pipeline_name = %s
+    ORDER BY started_at DESC
+    LIMIT 1;
+    """
+
+    with get_connection() as conn, conn.cursor() as cur:
+        cur.execute(
+            sql,
+            (pipeline_name,),
+        )
+
+        row = cur.fetchone()
+
+        if row is None:
+            return None
+
+        columns = [
+            column.name
+            for column in cur.description
+        ]
+
+    return dict(
+        zip(
+            columns,
+            row,
+            strict=True,
+        )
+    )
+
+
+def get_koda_pipeline_status():
+    sql = """
+    WITH latest_day AS (
+        SELECT
+            service_date,
+            features_loaded,
+            feature_rows
+        FROM koda_ingestion_days
+        ORDER BY service_date DESC
+        LIMIT 1
+    ),
+    hour_summary AS (
+        SELECT
+            h.service_date,
+            COUNT(*) AS hours_total,
+            COUNT(*) FILTER (
+                WHERE h.status = 'complete'
+            ) AS hours_complete,
+            COUNT(*) FILTER (
+                WHERE h.status = 'empty'
+            ) AS hours_empty,
+            COUNT(*) FILTER (
+                WHERE h.status = 'unavailable'
+            ) AS hours_unavailable,
+            COUNT(*) FILTER (
+                WHERE h.status = 'failed'
+            ) AS hours_failed,
+            MAX(h.updated_at) AS last_updated_at
+        FROM koda_hour_status h
+        JOIN latest_day d
+            ON d.service_date = h.service_date
+        GROUP BY h.service_date
+    )
+    SELECT
+        d.service_date,
+        (
+            (
+                NOW()
+                AT TIME ZONE 'Europe/Stockholm'
+            )::date - 1
+        ) AS expected_service_date,
+        d.features_loaded,
+        d.feature_rows,
+        COALESCE(h.hours_total, 0) AS hours_total,
+        COALESCE(h.hours_complete, 0) AS hours_complete,
+        COALESCE(h.hours_empty, 0) AS hours_empty,
+        COALESCE(h.hours_unavailable, 0) AS hours_unavailable,
+        COALESCE(h.hours_failed, 0) AS hours_failed,
+        h.last_updated_at
+    FROM latest_day d
+    LEFT JOIN hour_summary h
+        ON h.service_date = d.service_date;
+    """
+
+    with get_connection() as conn, conn.cursor() as cur:
+        cur.execute(sql)
+        row = cur.fetchone()
+
+        if row is None:
+            return {
+                "status": "NO_DATA",
+                "service_date": None,
+            }
+
+        columns = [
+            column.name
+            for column in cur.description
+        ]
+
+    result = dict(
+        zip(
+            columns,
+            row,
+            strict=True,
+        )
+    )
+
+    if (
+        result["service_date"]
+        < result["expected_service_date"]
+    ):
+        status = "STALE"
+
+    elif not result["features_loaded"]:
+        status = "INCOMPLETE"
+
+    elif result["hours_failed"] > 0:
+        status = "WARNING"
+
+    else:
+        status = "OK"
+
+    result["status"] = status
+
+    return result
+
+
 if __name__ == "__main__":
     create_tables()

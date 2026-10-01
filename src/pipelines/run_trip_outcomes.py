@@ -24,7 +24,11 @@ def main():
 
     if pending.empty:
         print("No pending trip outcomes.")
-        return
+        return {
+            "finalized": 0,
+            "skipped": 0,
+            "failed": 0,
+        }
 
     print(f"Pending trips: {len(pending)}")
 
@@ -79,6 +83,12 @@ def main():
     print(f"Finalized: {finalized}")
     print(f"Skipped:   {skipped}")
     print(f"Failed:    {failed}")
+
+    return {
+        "finalized": finalized,
+        "skipped": skipped,
+        "failed": failed,
+    }
 
 
 if __name__ == "__main__":
