@@ -1,68 +1,221 @@
-const form = document.getElementById("prediction-form");
-const result = document.getElementById("result");
-const prediction = document.getElementById("prediction");
-const error = document.getElementById("error");
+const buttons = document.querySelectorAll(
+    ".direction-button"
+);
 
-form.addEventListener("submit", async (event) => {
-    event.preventDefault();
+const result = document.getElementById(
+    "prediction-result"
+);
 
-    result.classList.add("hidden");
-    error.textContent = "";
+const loading = document.getElementById(
+    "loading"
+);
 
-    const weekday = Number(
-        document.getElementById("weekday").value
+const error = document.getElementById(
+    "error"
+);
+
+const resultDirection = document.getElementById(
+    "result-direction"
+);
+
+const predictionValue = document.getElementById(
+    "prediction-value"
+);
+
+const tripId = document.getElementById(
+    "trip-id"
+);
+
+const scheduledDeparture = document.getElementById(
+    "scheduled-departure"
+);
+
+const predictionTime = document.getElementById(
+    "prediction-time"
+);
+
+const dataAge = document.getElementById(
+    "data-age"
+);
+
+
+function formatDateTime(value) {
+    if (!value) {
+        return "—";
+    }
+
+    const date = new Date(value);
+
+    return new Intl.DateTimeFormat(
+        "sv-SE",
+        {
+            timeZone: "Europe/Stockholm",
+            dateStyle: "medium",
+            timeStyle: "medium",
+        }
+    ).format(date);
+}
+
+
+function formatAge(value) {
+    if (!value) {
+        return "—";
+    }
+
+    const timestamp = new Date(value);
+    const seconds = Math.max(
+        0,
+        Math.round(
+            (Date.now() - timestamp.getTime())
+            / 1000
+        )
     );
 
-    const data = {
-        trip_id: document.getElementById("trip_id").value,
+    if (seconds < 60) {
+        return `${seconds} sekunder`;
+    }
 
-        current_delay: Number(
-            document.getElementById("current_delay").value
-        ),
+    const minutes = Math.round(
+        seconds / 60
+    );
 
-        minutes_to_departure: Number(
-            document.getElementById("minutes_to_departure").value
-        ),
+    if (minutes < 60) {
+        return `${minutes} minuter`;
+    }
 
-        scheduled_hour: Number(
-            document.getElementById("scheduled_hour").value
-        ),
+    const hours = Math.round(
+        minutes / 60
+    );
 
-        weekday: weekday,
+    return `${hours} timmar`;
+}
 
-        is_weekend: weekday >= 5 ? 1 : 0,
 
-        travel_direction_code: Number(
-            document.getElementById(
-                "travel_direction_code"
-            ).value
-        ),
-    };
+function formatDelay(value) {
+    const seconds = Math.round(
+        Number(value)
+    );
+
+    if (seconds === 0) {
+        return "I tid";
+    }
+
+    if (seconds > 0) {
+        return `+${seconds} s`;
+    }
+
+    return `${seconds} s`;
+}
+
+
+function setLoading(isLoading) {
+    loading.classList.toggle(
+        "hidden",
+        !isLoading
+    );
+
+    buttons.forEach((button) => {
+        button.disabled = isLoading;
+    });
+}
+
+
+async function predict(direction, label) {
+    error.classList.add("hidden");
+    result.classList.add("hidden");
+
+    setLoading(true);
 
     try {
-        const response = await fetch("/predict", {
-            method: "POST",
-            headers: {
-                "Content-Type": "application/json",
-            },
-            body: JSON.stringify(data),
-        });
+        const response = await fetch(
+            "/predict/live",
+            {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json",
+                },
+                body: JSON.stringify({
+                    travel_direction_code: direction,
+                }),
+            }
+        );
 
         if (!response.ok) {
+            let detail = "";
+
+            try {
+                const data = await response.json();
+                detail = data.detail || "";
+            } catch {
+                detail = "";
+            }
+
             throw new Error(
-                `API error: ${response.status}`
+                detail
+                || `API error ${response.status}`
             );
         }
 
-        const responseData = await response.json();
+        const data = await response.json();
 
-        prediction.textContent =
-            `${responseData.prediction.toFixed(1)} sek`;
+        resultDirection.textContent = label;
 
-        result.classList.remove("hidden");
+        predictionValue.textContent = (
+            formatDelay(data.prediction)
+        );
+
+        tripId.textContent = (
+            data.trip_id || "—"
+        );
+
+        scheduledDeparture.textContent = (
+            formatDateTime(
+                data.scheduled_departure
+            )
+        );
+
+        predictionTime.textContent = (
+            formatDateTime(
+                data.prediction_time
+            )
+        );
+
+        dataAge.textContent = (
+            formatAge(
+                data.prediction_time
+            )
+        );
+
+        result.classList.remove(
+            "hidden"
+        );
     } catch (err) {
-        error.textContent =
-            "Kunde inte hämta prediction.";
         console.error(err);
+
+        error.textContent = (
+            `Kunde inte skapa prediction: `
+            + err.message
+        );
+
+        error.classList.remove(
+            "hidden"
+        );
+    } finally {
+        setLoading(false);
     }
+}
+
+
+buttons.forEach((button) => {
+    button.addEventListener(
+        "click",
+        () => {
+            predict(
+                Number(
+                    button.dataset.direction
+                ),
+                button.dataset.label
+            );
+        }
+    );
 });

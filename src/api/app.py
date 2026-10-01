@@ -123,8 +123,16 @@ app.mount(
 
 @app.get("/")
 def frontend():
-    return FileResponse(FRONTEND_DIR / "index.html")
+    return FileResponse(
+        FRONTEND_DIR / "index.html"
+    )
 
+
+@app.get("/monitoring")
+def monitoring_frontend():
+    return FileResponse(
+        FRONTEND_DIR / "monitoring.html"
+    )
 
 @app.get("/health")
 def health():
