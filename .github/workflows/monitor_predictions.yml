@@ -2,7 +2,8 @@ name: monitor predictions (daily)
 on: 
   workflow_dispatch:
   schedule:
-    - cron: "15 22 * * *" #hämtar vid midnatt ifall vi vill göra dagliga sammanställningar i framtiden.
+    - cron: "15 00 * * *" #hämtar vid midnatt ifall vi vill göra dagliga sammanställningar i framtiden.
+      timezone: "Europe/Stockholm"
 jobs:
   monitor_predictions:
     runs-on: ubuntu-latest
