@@ -1,0 +1,16 @@
+name: monitor predictions (daily)
+on: 
+  workflow_dispatch:
+  schedule:
+    - cron: "15 22 * * *" #hämtar vid midnatt ifall vi vill göra dagliga sammanställningar i framtiden.
+jobs:
+  monitor_predictions:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true
+      - run: uv run python src/pipelines/monitor_predictions.py
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
