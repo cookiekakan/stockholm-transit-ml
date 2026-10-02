@@ -21,3 +21,7 @@ jobs:
           path: data/gold/training
           if-no-files-found: error
           retention-days: 2
+      - name: Monitor historicalingested data
+        run: uv run python src/pipelines/monitor_historical_ingest.py
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
