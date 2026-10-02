@@ -751,7 +751,7 @@ Monitors the data ingested in Neon tables historical_features and realtime_obser
 
 Job runs every morning after KoDa ingest (daily) is completed.
 
-Checks that: 
+Checks that:
 
 - number of rows ingested is reasonable (+- 25% of 14 day average)
   Days with 0 rows are already caught by GitHub Action koda ingest (daily) and are ignored here.
@@ -768,9 +768,9 @@ uv run python src/pipelines/monitor_historical_ingest.py
 
 ### Realtime data checks
 
-Data lands every five minutes, and control job runs every morning. 
+Data lands every five minutes, and control job runs every morning.
 
-Checks that: 
+Checks that:
 
 - Data is collected every five minutes. The check runs once every morning and looks at the last 24 hours.
 
