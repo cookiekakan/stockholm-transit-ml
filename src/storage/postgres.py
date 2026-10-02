@@ -1025,8 +1025,16 @@ def create_pipeline_runs_table():
         outcomes_finalized INTEGER,
         outcomes_skipped INTEGER,
         outcomes_failed INTEGER,
-        error_message TEXT
+        error_message TEXT,
+        git_commit TEXT,
+        container_image TEXT
     );
+
+    ALTER TABLE pipeline_runs
+        ADD COLUMN IF NOT EXISTS git_commit TEXT;
+
+    ALTER TABLE pipeline_runs
+        ADD COLUMN IF NOT EXISTS container_image TEXT;
     """
 
     with get_connection() as conn, conn.cursor() as cur:
@@ -1035,15 +1043,22 @@ def create_pipeline_runs_table():
 
 def start_pipeline_run(
     pipeline_name: str,
+    *,
+    git_commit: str,
+    container_image: str,
 ) -> int:
     sql = """
     INSERT INTO pipeline_runs (
         pipeline_name,
-        status
+        status,
+        git_commit,
+        container_image
     )
     VALUES (
         %s,
-        'RUNNING'
+        'RUNNING',
+        %s,
+        %s
     )
     RETURNING run_id;
     """
@@ -1051,8 +1066,13 @@ def start_pipeline_run(
     with get_connection() as conn, conn.cursor() as cur:
         cur.execute(
             sql,
-            (pipeline_name,),
+            (
+                pipeline_name,
+                git_commit,
+                container_image,
+            ),
         )
+
         row = cur.fetchone()
 
     if row is None:
@@ -1122,12 +1142,15 @@ def get_latest_pipeline_run(
         live_features_stored,
         outcomes_finalized,
         outcomes_skipped,
-        outcomes_failed
+        outcomes_failed,
+        git_commit,
+        container_image
     FROM pipeline_runs
     WHERE pipeline_name = %s
     ORDER BY started_at DESC
     LIMIT 1;
     """
+
 
     try:
         with get_connection() as conn, conn.cursor() as cur:
