@@ -18,6 +18,10 @@ const resultDirection = document.getElementById(
     "result-direction"
 );
 
+const scheduledDepartureTime = document.getElementById(
+    "scheduled-departure-time"
+);
+
 const predictionValue = document.getElementById(
     "prediction-value"
 );
@@ -56,6 +60,15 @@ function formatDateTime(value) {
     ).format(date);
 }
 
+function formatTime(value) {
+    const date = new Date(value);
+
+    return new Intl.DateTimeFormat("sv-SE", {
+        hour: "2-digit",
+        minute: "2-digit",
+        second: "2-digit",
+    }).format(date);
+}
 
 function formatAge(value) {
     if (!value) {
@@ -100,11 +113,17 @@ function formatDelay(value) {
         return "I tid";
     }
 
-    if (seconds > 0) {
-        return `+${seconds} s`;
+    const sign = seconds > 0 ? "+" : "−";
+    const absoluteSeconds = Math.abs(seconds);
+    const minutes = Math.floor(absoluteSeconds / 60);
+    const remainingSeconds = absoluteSeconds % 60;
+
+    
+    if (minutes > 0) {
+        return `${sign}${minutes}.${remainingSeconds.toString().padStart(2, "0")} min`;
     }
 
-    return `${seconds} s`;
+    return `${sign}${remainingSeconds} sek`;
 }
 
 
@@ -159,6 +178,10 @@ async function predict(direction, label) {
         const data = await response.json();
 
         resultDirection.textContent = label;
+
+        scheduledDepartureTime.textContent = (
+            formatTime(data.scheduled_departure)
+        );
 
         predictionValue.textContent = (
             formatDelay(data.prediction)
