@@ -135,8 +135,7 @@ Parquet is used for local Silver and Gold data. Neon Postgres stores historical 
 
 The project is built around six main components.
 
-> **Status (2026-10-02):** Historical ingestion, model training, inference, scheduled realtime observation collection, realtime ground-truth collection, automatic data quality controls, and Pull Request CI are implemented. Full production traceability, automated model monitoring, and container CD from `main` are still in progress.
-> **Status (2026-10-01):** Historical ingestion, model training, inference, scheduled realtime observation collection, scheduled live feature generation, scheduled live predictions, realtime ground-truth collection, automated realtime-ingestion data-quality monitoring, and Pull Request CI are implemented. Prediction scoring is implemented, while full production traceability, aggregate model monitoring and visualization, degradation alerts, and container CD from `main` are still in progress.
+> **Status (2026-10-02):** Historical ingestion, model training, inference, scheduled realtime collection, live feature generation, scheduled live predictions, realtime ground-truth collection, historical and realtime data-quality monitoring, aggregate model monitoring with degradation alerts and visualization, realtime pipeline health monitoring, Pull Request CI, and versioned Cloud Run CD are implemented. Full prediction traceability to the exact feature row and API git/container version is still in progress.
 
 ### A. Feature pipeline
 
@@ -155,6 +154,8 @@ The project is built around six main components.
 
 ### C. Inference service
 
+### C. Inference service
+
 A containerized FastAPI service with:
 
 ```text
@@ -162,34 +163,38 @@ A containerized FastAPI service with:
 /health
 /predict
 /predict/live
-```
+/monitoring
+/api/monitoring
 
-The service loads a pinned model version from Hugging Face Hub and runs behind a public HTTPS endpoint on Render. `/predict` accepts explicit feature values, while `/predict/live` reads the latest matching row from `live_features`.
+The service loads a pinned model version from Hugging Face Hub and runs behind a public HTTPS endpoint on Render. /predict accepts explicit feature values, while /predict/live reads the latest matching row from live_features. /monitoring serves the monitoring dashboard, and /api/monitoring exposes the current model, realtime ingestion, realtime pipeline, and KoDa monitoring status.
 
 ### D. Traceability
 
-Each production prediction must be traceable to:
+Predictions are logged in Postgres with the model version, model input values, prediction time, trip ID, service date, and predicted delay.
 
-- input data and feature timestamp
-- prediction timestamp
-- git commit / container version
-- model version
+Production realtime pipeline runs are logged in `pipeline_runs` with the Git commit and exact container image used for the run, together with runtime and pipeline result counts. The Cloud Run container image is tagged with the Git commit SHA during deployment.
 
-Predictions are logged in Postgres with the model version, model input values, prediction time, trip ID, service date, and predicted delay. Full traceability to the exact feature row and git/container version is still in progress.
+Full prediction traceability to the exact feature row and the API git/container version is still in progress.
 
 ### E. Monitoring
 
-Realtime ingestion has an automated data-quality check. The `check_realtime_running.yml` GitHub Actions workflow runs daily and verifies that at least one row has been written to `realtime_observations` during the previous 24 hours. If no observations are found, the monitoring script exits with a non-zero status and the workflow fails.
+Historical and realtime ingestion both have automated data-quality checks. Historical checks run after the daily KoDa ingestion and validate row counts and feature ranges. The realtime check verifies that `realtime_observations` has received data during the previous 24 hours. Failed checks exit with a non-zero status so that the corresponding GitHub Actions workflow fails.
 
 Prediction scoring is implemented in `monitor_predictions.py`. It matches saved predictions with finalized, non-canceled realtime outcomes from `trip_outcomes` and stores one scored row per trip in `monitor_predictions`.
 
-For each scored trip, the monitoring table stores the model prediction, actual final delay, model error, and a naive baseline error based on the current delay at prediction time.
+Daily aggregate metrics are stored in `monitoring_daily_metrics`, including model MAE, naive-baseline MAE, bias, and number of scored trips. When enough scored trips are available, the model is marked `DEGRADED` if its MAE is worse than the naive baseline, causing the monitoring workflow to fail.
 
-Aggregate monitoring metrics over time, visualizations, model-degradation thresholds, and automated degradation alerts are still in progress.
+The `/monitoring` dashboard visualizes model quality over time and shows the current status of realtime ingestion, the realtime pipeline, and the KoDa pipeline.
+
+The realtime Cloud Run pipeline writes a heartbeat to `pipeline_runs` on each execution. Recent successful runs are reported as `HEALTHY`; a heartbeat older than 15 minutes is reported as `STALE`, partial runs as `WARNING`, and failed runs as `FAILED`.
 
 ### F. CI/CD and code review
 
-GitHub Actions runs Ruff and pytest on Pull Requests and also handles scheduled live predictions and realtime-ingestion monitoring. Automated versioned container builds from `main` are not yet implemented.
+GitHub Actions runs Ruff and pytest on Pull Requests and also handles scheduled live predictions and automated monitoring jobs.
+
+After a change is merged to `main`, `deploy-realtime.yml` builds `docker/realtime-collector.Dockerfile`, tags the container image with the Git commit SHA, pushes it to Google Artifact Registry, and updates the `realtime-collector` Cloud Run Job to that exact image. GitHub authenticates to Google Cloud through Workload Identity Federation without a stored service-account key.
+
+The FastAPI service and frontend are deployed through Render from `main`.
 
 Changes to `main` are made through reviewed Pull Requests.
 
@@ -203,7 +208,9 @@ stockholm-transit-ml/
 │   └── workflows/
 │       ├── check_realtime_running.yml
 │       ├── ci.yml
+│       ├── deploy-realtime.yml
 │       ├── koda_ingest.yml
+│       ├── monitor_predictions.yml
 │       ├── scheduled-live-predictions.yml
 │       └── train-and-deploy.yml
 ├── data/
@@ -504,6 +511,7 @@ Finally, the pipeline finds observed trips that have passed their scheduled depa
 For non-canceled trips, an outcome is only finalized when Trafiklab reports verified realtime data, a realtime departure exists, and that departure is at least five minutes old. `final_delay` is the reported departure delay at Rågsved. Canceled trips are stored with no meaningful final delay after the same grace period.
 
 In production, `docker/realtime-collector.Dockerfile` runs this combined pipeline as a Google Cloud Run Job. Google Cloud Scheduler triggers the job every five minutes. `DATABASE_URL` and `TRAFIKLAB_REALTIME_API_KEY` are supplied through a combined Google Secret Manager secret.
+Each production run writes a heartbeat to `pipeline_runs` containing the run status, runtime, stored-row counts, Git commit, and exact container image. The deployed container is built automatically from `main` and tagged with the Git commit SHA, allowing monitoring runs to be traced back to the deployed code version.
 
 The scheduled live feature step is implemented in `run_realtime_live_features.py`. The older `run_realtime_features.py` pipeline remains available for manual realtime feature runs and debugging.
 
@@ -573,10 +581,12 @@ On startup, the API downloads the pinned model version from Hugging Face Hub.
 
 | Method | Path | Description |
 |---|---|---|
-| GET | `/` | Simple web form for testing predictions |
+| GET | `/` | Live prediction web interface |
 | GET | `/health` | Health check |
 | POST | `/predict` | Predict delay from supplied feature values |
 | POST | `/predict/live` | Predict using the latest stored live features for a direction |
+| GET | `/monitoring` | Monitoring dashboard |
+| GET | `/api/monitoring` | Monitoring data for model and pipeline health |
 
 ### Example request
 
