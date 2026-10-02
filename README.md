@@ -112,7 +112,7 @@ Parquet is used for local Silver and Gold data. Neon Postgres stores historical 
 
 The project is built around six main components.
 
-> **Status (2026-09-29):** Historical ingestion, model training, inference, scheduled realtime observation collection, realtime ground-truth collection, and Pull Request CI are implemented. Full production traceability, automated model monitoring, and container CD from `main` are still in progress.
+> **Status (2026-10-02):** Historical ingestion, model training, inference, scheduled realtime observation collection, realtime ground-truth collection, automatic data quality controls, and Pull Request CI are implemented. Full production traceability, automated model monitoring, and container CD from `main` are still in progress.
 
 ### A. Feature pipeline
 
@@ -155,7 +155,7 @@ Predictions are logged in Postgres with the model version, model input values, p
 
 ### E. Monitoring
 
-The system will compare predictions with the actual observed outcome, calculate error metrics over time, visualize model quality, define degradation thresholds, and include automated data-quality checks.
+The system will compare predictions with the actual observed outcome, calculate error metrics over time, visualize model quality, define degradation thresholds, and include automated data-quality checks (see [Data quality monitoring](#data-quality-monitoring)).
 
 Automated collection of actual departure outcomes is implemented through `trip_outcomes`. Production prediction-vs-outcome metrics, visualizations, and degradation alerts are still in progress.
 
@@ -173,6 +173,7 @@ Changes to `main` are made through reviewed Pull Requests.
 stockholm-transit-ml/
 ├── .github/
 │   └── workflows/
+│       ├── check_realtime_running.yml
 │       ├── ci.yml
 │       ├── koda_ingest.yml
 │       └── train-and-deploy.yml
@@ -201,6 +202,8 @@ stockholm-transit-ml/
 │   ├── pipelines/
 │   │   ├── koda_daily_ingest.py
 │   │   ├── load_koda_features.py
+│   │   ├── monitor_historical_ingest.py
+│   │   ├── monitor_realtime_ingest.py
 │   │   ├── run_koda_day.py
 │   │   ├── run_koda_range.py
 │   │   ├── run_neon_to_hf.py
@@ -664,6 +667,45 @@ daily Gold
 ```
 
 The separate realtime feature pipeline uses the canonical feature validator to reject missing critical values, invalid numeric values, unknown directions, and duplicate observations. The scheduled realtime collector stores repeated snapshots as a time series in `realtime_observations`, where `trip_id + stop_id + source_timestamp` is used as the unique observation key.
+
+
+## Data quality monitoring
+
+Monitors the data ingested in Neon tables historical_features and realtime_observations.
+
+### Historical data checks
+
+Job runs every morning after KoDa ingest (daily) is completed.
+
+Checks that: 
+
+- number of rows ingested is reasonable (+- 25% of 14 day average)
+  Days with 0 rows are already caught by GitHub Action koda ingest (daily) and are ignored here.
+- current_delay is at most 1 hour
+- minutes_to_departure is between 4.4 - 5.6 minutes before departure.
+
+If a check fails, the script exits with a non-zero status code and triggers an alert.
+
+```bash
+uv run python src/pipelines/monitor_historical_ingest.py
+
+
+```
+
+### Realtime data checks
+
+Data lands every five minutes, and control job runs every morning. 
+
+Checks that: 
+
+- Data is collected every five minutes. The check runs once every morning and looks at the last 24 hours.
+
+If none are found, it exits with a non-zero status code and triggers an alert.
+
+```bash
+uv run python src/pipelines/monitor_realtime_ingest.py
+```
+
 
 ---
 

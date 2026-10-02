@@ -6,6 +6,7 @@ Monitor ingested historical data after the GitHub Action "koda ingest (daily)".
 Looks at the service dates the daily ingest has just loaded and checks that
 - the number of rows per service_date is reasonable (+-25 % from the recent
   daily average, or 100-300 rows if there is too little history)
+  Days with 0 rows are already caught by GitHub Action koda ingest (daily) and are ignored here.
 - current_delay is at most 3600 seconds (1 hour)
 - minutes_to_departure is between 4.4 and 5.6, as prediction should be made
   ~5 minutes before departure.
@@ -29,7 +30,7 @@ STOCKHOLM = ZoneInfo("Europe/Stockholm")
 
 CHECK_DAYS = 2
 
-# Rows per service_date.
+# Expected rows per service_date.
 MIN_ROWS = 100
 MAX_ROWS = 300
 ALLOWED_DEVIATION = 0.25
@@ -134,14 +135,16 @@ def row_count_problems(
 
     for d in check_dates:
         n = counts.get(d, 0)
+        if n == 0:
+            continue #0 inserts already caught by github action
 
         if n > high:
             problems.append(
-                f"{d}: ingested nr of rows higher than expected"
+                f"{d}: ingested nr of rows higher than expected ({n})"
             )
         elif n < low:
             problems.append(
-                f"{d}: ingested nr of rows lower than expected"
+                f"{d}: ingested nr of rows lower than expected ({n})"
             )
 
     return problems
