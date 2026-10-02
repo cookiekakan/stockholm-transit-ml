@@ -48,6 +48,16 @@ from src.storage.postgres import (
 def main():
     started = time.perf_counter()
 
+    git_commit = os.getenv(
+        "GIT_COMMIT",
+        "unknown",
+    )
+
+    container_image = os.getenv(
+        "CONTAINER_IMAGE",
+        "unknown",
+    )
+
     run_id = None
 
     observations_stored = 0
@@ -62,8 +72,11 @@ def main():
         create_pipeline_runs_table()
 
         run_id = start_pipeline_run(
-            "realtime_pipeline"
+            "realtime_pipeline",
+            git_commit=git_commit,
+            container_image=container_image,
         )
+
     except (psycopg.Error, RuntimeError) as exc:
         print(
             "WARNING: Could not start pipeline monitoring: "
