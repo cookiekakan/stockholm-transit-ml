@@ -54,6 +54,8 @@ def main():
         f"Stored {len(observation_ids)} observations."
     )
 
+    return len(observation_ids)
+
 
 if __name__ == "__main__":
     main()

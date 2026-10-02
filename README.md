@@ -85,6 +85,7 @@ Cloud Scheduler (every 5 minutes)
         |
         v
 Cloud Run Job
+(run_realtime_pipeline.py)
         |
         v
 Trafiklab Realtime API
@@ -92,17 +93,39 @@ Trafiklab Realtime API
         v
 realtime_observations (Neon Postgres)
         |
-        v
-pending departed trips
-        |
-        v
-Trafiklab Trips API
-        |
-        v
-trip_outcomes (Neon Postgres)
+        +---------------------------+
+        |                           |
+        v                           v
+live feature builder        pending departed trips
+        |                           |
+        v                           v
+live_features               Trafiklab Trips API
+                                    |
+                                    v
+                            trip_outcomes
+                            (Neon Postgres)
 ```
 
-A separate realtime feature pipeline can transform current Realtime data into the canonical model feature schema and store prediction candidates in `live_features`. The `/predict/live` endpoint reads from this table. This feature pipeline is not currently part of the scheduled Cloud Run collector.
+Scheduled live predictions are triggered by GitHub Actions. The workflow wakes the Render API and calls `/predict/live` for both travel directions once per hour between 08:15 and 16:15 Europe/Stockholm time.
+
+```text
+GitHub Actions
+(scheduled-live-predictions.yml)
+        |
+        v
+FastAPI /predict/live (Render)
+        |
+        v
+live_features
+        |
+        v
+model inference
+        |
+        v
+saved_predictions (Neon Postgres)
+```
+
+The scheduled Cloud Run pipeline also transforms stored realtime observations into the canonical model feature schema. For each trip, it selects the observation closest to five minutes before scheduled departure within a 2.5–7.5 minute production window and stores at most one prediction candidate in `live_features`. The `/predict/live` endpoint reads from this table.
 
 Parquet is used for local Silver and Gold data. Neon Postgres stores historical features, live features, realtime observations, trip outcomes, and saved predictions.
 
@@ -113,6 +136,7 @@ Parquet is used for local Silver and Gold data. Neon Postgres stores historical 
 The project is built around six main components.
 
 > **Status (2026-10-02):** Historical ingestion, model training, inference, scheduled realtime observation collection, realtime ground-truth collection, automatic data quality controls, and Pull Request CI are implemented. Full production traceability, automated model monitoring, and container CD from `main` are still in progress.
+> **Status (2026-10-01):** Historical ingestion, model training, inference, scheduled realtime observation collection, scheduled live feature generation, scheduled live predictions, realtime ground-truth collection, automated realtime-ingestion data-quality monitoring, and Pull Request CI are implemented. Prediction scoring is implemented, while full production traceability, aggregate model monitoring and visualization, degradation alerts, and container CD from `main` are still in progress.
 
 ### A. Feature pipeline
 
@@ -155,13 +179,17 @@ Predictions are logged in Postgres with the model version, model input values, p
 
 ### E. Monitoring
 
-The system will compare predictions with the actual observed outcome, calculate error metrics over time, visualize model quality, define degradation thresholds, and include automated data-quality checks (see [Data quality monitoring](#data-quality-monitoring)).
+Realtime ingestion has an automated data-quality check. The `check_realtime_running.yml` GitHub Actions workflow runs daily and verifies that at least one row has been written to `realtime_observations` during the previous 24 hours. If no observations are found, the monitoring script exits with a non-zero status and the workflow fails.
 
-Automated collection of actual departure outcomes is implemented through `trip_outcomes`. Production prediction-vs-outcome metrics, visualizations, and degradation alerts are still in progress.
+Prediction scoring is implemented in `monitor_predictions.py`. It matches saved predictions with finalized, non-canceled realtime outcomes from `trip_outcomes` and stores one scored row per trip in `monitor_predictions`.
+
+For each scored trip, the monitoring table stores the model prediction, actual final delay, model error, and a naive baseline error based on the current delay at prediction time.
+
+Aggregate monitoring metrics over time, visualizations, model-degradation thresholds, and automated degradation alerts are still in progress.
 
 ### F. CI/CD and code review
 
-GitHub Actions runs Ruff and pytest on Pull Requests. Automated versioned container builds from `main` are not yet implemented.
+GitHub Actions runs Ruff and pytest on Pull Requests and also handles scheduled live predictions and realtime-ingestion monitoring. Automated versioned container builds from `main` are not yet implemented.
 
 Changes to `main` are made through reviewed Pull Requests.
 
@@ -176,6 +204,7 @@ stockholm-transit-ml/
 │       ├── check_realtime_running.yml
 │       ├── ci.yml
 │       ├── koda_ingest.yml
+│       ├── scheduled-live-predictions.yml
 │       └── train-and-deploy.yml
 ├── data/
 ├── docker/
@@ -203,11 +232,13 @@ stockholm-transit-ml/
 │   │   ├── koda_daily_ingest.py
 │   │   ├── load_koda_features.py
 │   │   ├── monitor_historical_ingest.py
+│   │   ├── monitor_predictions.py
 │   │   ├── monitor_realtime_ingest.py
 │   │   ├── run_koda_day.py
 │   │   ├── run_koda_range.py
 │   │   ├── run_neon_to_hf.py
 │   │   ├── run_realtime_features.py
+│   │   ├── run_realtime_live_features.py
 │   │   ├── run_realtime_pipeline.py
 │   │   ├── run_realtime_to_neon.py
 │   │   └── run_trip_outcomes.py
@@ -464,13 +495,33 @@ Run the complete realtime pipeline locally:
 uv run python src/pipelines/run_realtime_pipeline.py
 ```
 
-The complete pipeline first stores the current line 19 observations in `realtime_observations`. It then finds observed trips that have passed their scheduled departure and do not yet have a stored outcome, fetches their trip details from the Trafiklab Trips API, and writes finalized outcomes to `trip_outcomes`.
+The complete pipeline first stores the current line 19 observations in `realtime_observations`. It then builds and validates canonical model features from the stored observations and writes eligible prediction candidates to `live_features`.
+
+Because the production collector runs every five minutes, the realtime feature step accepts observations within 2.5–7.5 minutes before scheduled departure and selects the observation closest to the five-minute prediction target for each trip. Trips already represented in `live_features` are excluded.
+
+Finally, the pipeline finds observed trips that have passed their scheduled departure and do not yet have a stored outcome, fetches their trip details from the Trafiklab Trips API, and writes finalized outcomes to `trip_outcomes`.
 
 For non-canceled trips, an outcome is only finalized when Trafiklab reports verified realtime data, a realtime departure exists, and that departure is at least five minutes old. `final_delay` is the reported departure delay at Rågsved. Canceled trips are stored with no meaningful final delay after the same grace period.
 
 In production, `docker/realtime-collector.Dockerfile` runs this combined pipeline as a Google Cloud Run Job. Google Cloud Scheduler triggers the job every five minutes. `DATABASE_URL` and `TRAFIKLAB_REALTIME_API_KEY` are supplied through a combined Google Secret Manager secret.
 
-The separate `run_realtime_features.py` pipeline converts Realtime data into the canonical feature schema, validates it, selects observations close to five minutes before departure, and writes prediction candidates to `live_features`. This pipeline is not currently part of the scheduled Cloud Run collector.
+The scheduled live feature step is implemented in `run_realtime_live_features.py`. The older `run_realtime_features.py` pipeline remains available for manual realtime feature runs and debugging.
+
+### Scheduled live predictions
+
+Live predictions are triggered by `.github/workflows/scheduled-live-predictions.yml`.
+
+The workflow runs once per hour from 08:15 through 16:15 Europe/Stockholm time. It first calls `/health` to wake the Render service and then calls `/predict/live` once for each travel direction.
+
+Predictions created by the API are stored in `saved_predictions` and can later be matched with finalized outcomes for monitoring.
+
+The workflow runs at 15 minutes past each hour from 08:15 to 16:15 Europe/Stockholm time and creates one prediction for each of the two travel directions per run.
+
+### Realtime ingestion monitoring
+
+`.github/workflows/check_realtime_running.yml` runs once per day and executes `monitor_realtime_ingest.py`.
+
+The monitor checks whether `realtime_observations` contains any rows ingested during the previous 24 hours. If no recent rows exist, the script exits with an error so that the GitHub Actions workflow is marked as failed.
 
 ---
 
@@ -666,7 +717,7 @@ check/remove duplicates across hour boundaries
 daily Gold
 ```
 
-The separate realtime feature pipeline uses the canonical feature validator to reject missing critical values, invalid numeric values, unknown directions, and duplicate observations. The scheduled realtime collector stores repeated snapshots as a time series in `realtime_observations`, where `trip_id + stop_id + source_timestamp` is used as the unique observation key.
+The realtime feature pipeline uses the canonical feature validator to reject missing critical values, invalid numeric values, unknown directions, and duplicate observations. The scheduled realtime collector stores repeated snapshots as a time series in `realtime_observations`, where `trip_id + stop_id + source_timestamp` is used as the unique observation key.
 
 
 ## Data quality monitoring

@@ -16,7 +16,13 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 load_dotenv(PROJECT_ROOT / ".env")
 
 from src.features.build_features import MODEL_FEATURES
-from src.storage.postgres import get_latest_live_features
+from src.storage.postgres import (
+    get_koda_pipeline_status,
+    get_latest_live_features,
+    get_latest_pipeline_run,
+    get_monitoring_daily_metrics,
+    get_realtime_ingest_status,
+)
 from src.storage.prediction_table import (
     create_table as create_prediction_table,
 )
@@ -117,8 +123,16 @@ app.mount(
 
 @app.get("/")
 def frontend():
-    return FileResponse(FRONTEND_DIR / "index.html")
+    return FileResponse(
+        FRONTEND_DIR / "index.html"
+    )
 
+
+@app.get("/monitoring")
+def monitoring_frontend():
+    return FileResponse(
+        FRONTEND_DIR / "monitoring.html"
+    )
 
 @app.get("/health")
 def health():
@@ -126,6 +140,48 @@ def health():
         "status": "ok",
         "model_repo": REPO_ID,
         "model_revision": model_version,
+    }
+
+
+@app.get("/api/monitoring")
+def monitoring():
+    metrics = get_monitoring_daily_metrics(
+        limit=30
+    )
+
+    realtime_ingestion = (
+        get_realtime_ingest_status()
+    )
+
+    realtime_pipeline = (
+        get_latest_pipeline_run()
+    )
+
+    koda_pipeline = (
+        get_koda_pipeline_status()
+    )
+
+    if not metrics:
+        return {
+            "model_status": "NO_DATA",
+            "latest": None,
+            "history": [],
+            "realtime_ingestion": realtime_ingestion,
+            "realtime_pipeline": realtime_pipeline,
+            "koda_pipeline": koda_pipeline,
+        }
+
+    latest = metrics[0]
+
+    return {
+        "model_status": latest["status"],
+        "latest": latest,
+        "history": list(
+            reversed(metrics)
+        ),
+        "realtime_ingestion": realtime_ingestion,
+        "realtime_pipeline": realtime_pipeline,
+        "koda_pipeline": koda_pipeline,
     }
 
 

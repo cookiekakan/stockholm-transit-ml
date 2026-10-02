@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="sv">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <title>Monitoring | Stockholm Transit ML</title>
+
+    <link rel="stylesheet" href="/static/style.css">
+</head>
+
+<body>
+    <div class="page">
+        <header class="topbar">
+            <a class="brand" href="/">
+                Stockholm Transit ML
+            </a>
+
+            <nav>
+                <a href="/">
+                    Live prediction
+                </a>
+            </nav>
+        </header>
+
+        <main class="content monitoring-content">
+            <section class="hero monitoring-hero">
+                <p class="eyebrow">
+                    System monitoring
+                </p>
+
+                <h1>
+                    Pipeline & model health
+                </h1>
+
+                <p class="lead">
+                    Senaste status från modell,
+                    realtime ingestion, realtime pipeline
+                    och KoDa.
+                </p>
+            </section>
+
+            <section class="monitor-grid">
+                <article class="monitor-card">
+                    <div class="card-header">
+                        <h2>Model quality</h2>
+                        <span
+                            id="model-status"
+                            class="status-badge"
+                        >
+                            —
+                        </span>
+                    </div>
+
+                    <div class="metric">
+                        <span>Model MAE</span>
+                        <strong id="model-mae">—</strong>
+                    </div>
+
+                    <div class="metric">
+                        <span>Naive MAE</span>
+                        <strong id="naive-mae">—</strong>
+                    </div>
+
+                    <div class="metric">
+                        <span>Bias</span>
+                        <strong id="model-bias">—</strong>
+                    </div>
+
+                    <div class="metric">
+                        <span>Scored trips</span>
+                        <strong id="scored-trips">—</strong>
+                    </div>
+
+                    <div class="metric">
+                        <span>Service date</span>
+                        <strong id="model-service-date">—</strong>
+                    </div>
+                </article>
+
+                <article class="monitor-card">
+                    <div class="card-header">
+                        <h2>Realtime ingestion</h2>
+                        <span
+                            id="ingestion-status"
+                            class="status-badge"
+                        >
+                            —
+                        </span>
+                    </div>
+
+                    <div class="metric">
+                        <span>Rows last 24h</span>
+                        <strong id="rows-24h">—</strong>
+                    </div>
+
+                    <div class="metric">
+                        <span>Last ingestion</span>
+                        <strong id="last-ingestion">—</strong>
+                    </div>
+                </article>
+
+                <article class="monitor-card">
+                    <div class="card-header">
+                        <h2>Realtime pipeline</h2>
+                        <span
+                            id="pipeline-status"
+                            class="status-badge"
+                        >
+                            —
+                        </span>
+                    </div>
+
+                    <div class="metric">
+                        <span>Last run</span>
+                        <strong id="pipeline-run">—</strong>
+                    </div>
+
+                    <div class="metric">
+                        <span>Runtime</span>
+                        <strong id="pipeline-runtime">—</strong>
+                    </div>
+
+                    <div class="metric">
+                        <span>Observations stored</span>
+                        <strong id="pipeline-observations">—</strong>
+                    </div>
+
+                    <div class="metric">
+                        <span>Live features</span>
+                        <strong id="pipeline-features">—</strong>
+                    </div>
+
+                    <div class="metric">
+                        <span>Outcomes finalized</span>
+                        <strong id="pipeline-outcomes">—</strong>
+                    </div>
+                </article>
+
+                <article class="monitor-card">
+                    <div class="card-header">
+                        <h2>KoDa pipeline</h2>
+                        <span
+                            id="koda-status"
+                            class="status-badge"
+                        >
+                            —
+                        </span>
+                    </div>
+
+                    <div class="metric">
+                        <span>Service date</span>
+                        <strong id="koda-date">—</strong>
+                    </div>
+
+                    <div class="metric">
+                        <span>Feature rows</span>
+                        <strong id="koda-features">—</strong>
+                    </div>
+
+                    <div class="metric">
+                        <span>Hours processed</span>
+                        <strong id="koda-hours">—</strong>
+                    </div>
+
+                    <div class="metric">
+                        <span>Failed hours</span>
+                        <strong id="koda-failed">—</strong>
+                    </div>
+
+                    <div class="metric">
+                        <span>Last update</span>
+                        <strong id="koda-updated">—</strong>
+                    </div>
+                </article>
+            </section>
+
+            <section class="chart-card">
+                <div class="card-header">
+                    <div>
+                        <p class="eyebrow">
+                            Prediction quality
+                        </p>
+
+                        <h2 id="chart-title">
+                            MAE over time
+                        </h2>
+                    </div>
+
+                    <div class="chart-legend">
+                        <span>
+                            <i class="legend-model"></i>
+                            Model
+                        </span>
+
+                        <span>
+                            <i class="legend-naive"></i>
+                            Naive baseline
+                        </span>
+                    </div>
+                </div>
+
+                <div class="chart-wrapper">
+                    <svg
+                        id="mae-chart"
+                        viewBox="0 0 800 300"
+                        role="img"
+                        aria-label="MAE over time"
+                    ></svg>
+                </div>
+            </section>
+
+            <p
+                id="monitoring-error"
+                class="error hidden"
+            ></p>
+        </main>
+    </div>
+
+    <script src="/static/monitoring.js"></script>
+</body>
+</html>

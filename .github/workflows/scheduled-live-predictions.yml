@@ -1,0 +1,30 @@
+name: Scheduled live predictions
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "15 8-16 * * *"
+      timezone: "Europe/Stockholm"
+
+jobs:
+  predict:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    env:
+      API_URL: https://team1-hyk8.onrender.com
+
+    steps:
+      - name: Wake up Render
+        run: curl --fail-with-body --show-error --silent --max-time 180 --retry 3 --retry-delay 10 "$API_URL/health"
+
+      - name: Predict both directions
+        run: |
+          set -e
+          for dir in 0 1; do
+            echo "Predicting direction $dir"
+            curl --fail-with-body --show-error --silent --max-time 60 \
+              -X POST "$API_URL/predict/live" \
+              -H "Content-Type: application/json" \
+              -d "{\"travel_direction_code\": $dir}"
+            echo
+          done
