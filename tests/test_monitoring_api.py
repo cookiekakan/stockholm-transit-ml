@@ -45,6 +45,7 @@ def test_read_monitoring(monkeypatch):
             "run_id": 1,
             "pipeline_name": "realtime_pipeline",
             "status": "SUCCESS",
+            "health_status": "HEALTHY",
         },
     )
 
@@ -67,6 +68,10 @@ def test_read_monitoring(monkeypatch):
     assert data["latest"]["scored_trips"] == 15
     assert data["realtime_ingestion"]["status"] == "OK"
     assert data["realtime_pipeline"]["status"] == "SUCCESS"
+    assert (
+        data["realtime_pipeline"]["health_status"]
+        == "HEALTHY"
+    )
     assert data["koda_pipeline"]["status"] == "INCOMPLETE"
     assert len(data["history"]) == 1
 
