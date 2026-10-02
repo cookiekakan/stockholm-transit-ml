@@ -18,6 +18,19 @@ This is a **regression problem**.
 
 ---
 
+## Prediction result view
+
+The frontend displays the result for an upcoming metro departure with:
+
+- scheduled departure time
+- travel direction, either towards the city or towards Hagsätra
+- predicted delay relative to the timetable
+- trip identifier, realtime-data timestamp, and data age
+
+Predicted delay is displayed compactly as seconds for values below one minute, or as minutes.seconds for longer deviations. A positive value means a later departure than scheduled, while a negative value means an earlier departure.
+
+---
+
 ## Data sources
 
 ### Live data
