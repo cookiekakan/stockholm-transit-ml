@@ -29,13 +29,12 @@ def test_normal_row_counts_are_not_a_problem():
     assert problems == []
 
 
-def test_day_without_rows_is_a_problem():
+def test_day_without_rows_is_ignored():
+    # 0 rows is caught by the separate koda ingest check
     problems = row_count_problems({D1: 200}, [D1, D2], [200] * 7)
+    assert problems == []
 
-    assert len(problems) == 1
 
-
-def test_too_many_rows_is_a_problem():
-    problems = row_count_problems({D1: 200, D2: 400}, [D1, D2], [200] * 7)
-
+def test_day_with_too_few_rows_is_a_problem():
+    problems = row_count_problems({D1: 10}, [D1], [200] * 7)
     assert len(problems) == 1
