@@ -18,6 +18,19 @@ This is a **regression problem**.
 
 ---
 
+## Prediction result view
+
+The frontend displays the result for an upcoming metro departure with:
+
+- scheduled departure time
+- travel direction, either towards the city or towards Hagsätra
+- predicted delay relative to the timetable
+- trip identifier, realtime-data timestamp, and data age
+
+Predicted delay is displayed compactly as seconds for values below one minute, or as minutes.seconds for longer deviations. A positive value means a later departure than scheduled, while a negative value means an earlier departure.
+
+---
+
 ## Data sources
 
 ### Live data
@@ -738,7 +751,7 @@ Monitors the data ingested in Neon tables historical_features and realtime_obser
 
 Job runs every morning after KoDa ingest (daily) is completed.
 
-Checks that: 
+Checks that:
 
 - number of rows ingested is reasonable (+- 25% of 14 day average)
   Days with 0 rows are already caught by GitHub Action koda ingest (daily) and are ignored here.
@@ -755,9 +768,9 @@ uv run python src/pipelines/monitor_historical_ingest.py
 
 ### Realtime data checks
 
-Data lands every five minutes, and control job runs every morning. 
+Data lands every five minutes, and control job runs every morning.
 
-Checks that: 
+Checks that:
 
 - Data is collected every five minutes. The check runs once every morning and looks at the last 24 hours.
 
