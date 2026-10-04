@@ -1,4 +1,5 @@
 import os
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pandas as pd
@@ -1172,13 +1173,56 @@ def get_latest_pipeline_run(
     except psycopg.errors.UndefinedTable:
         return None
 
-    return dict(
+    result = dict(
         zip(
             columns,
             row,
             strict=True,
         )
     )
+
+    last_run_at = (
+        result["finished_at"]
+        or result["started_at"]
+    )
+
+    health_status, age_seconds = (
+        calculate_pipeline_health(
+            result["status"],
+            last_run_at,
+        )
+    )
+
+    result["health_status"] = health_status
+    result["age_seconds"] = age_seconds
+
+    return result
+
+def calculate_pipeline_health(
+    status: str,
+    last_run_at: datetime,
+    *,
+    now: datetime | None = None,
+) -> tuple[str, float]:
+    if now is None:
+        now = datetime.now(UTC)
+
+    age_seconds = (
+        now - last_run_at
+    ).total_seconds()
+
+    if status == "FAILED":
+        health_status = "FAILED"
+    elif status == "PARTIAL":
+        health_status = "WARNING"
+    elif age_seconds > 15 * 60:
+        health_status = "STALE"
+    elif status == "RUNNING":
+        health_status = "RUNNING"
+    else:
+        health_status = "HEALTHY"
+
+    return health_status, age_seconds
 
 def get_koda_pipeline_status():
     sql = """

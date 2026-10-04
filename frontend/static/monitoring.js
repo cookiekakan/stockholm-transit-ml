@@ -65,6 +65,7 @@ function statusClass(status) {
     if (
         normalized === "ok"
         || normalized === "success"
+        || normalized === "healthy"
     ) {
         return "status-ok";
     }
@@ -191,7 +192,8 @@ function renderPipeline(data) {
 
     setStatus(
         "pipeline-status",
-        pipeline.status
+        pipeline.health_status
+            ?? pipeline.status
     );
 
     setText(
