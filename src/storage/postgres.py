@@ -604,6 +604,9 @@ def get_pending_trip_outcomes(limit=50):
     WHERE o.outcome_id IS NULL
         AND ro.start_date IS NOT NULL
         AND ro.scheduled <= NOW() - INTERVAL '5 minutes'
+        -- The Trips API only keeps realtime data for the same day,
+        -- so older departures can never be finalized.
+        AND ro.scheduled >= NOW() - INTERVAL '6 hours'
         AND (a.attempts IS NULL OR a.attempts < 3)
     GROUP BY
         ro.trip_id,
