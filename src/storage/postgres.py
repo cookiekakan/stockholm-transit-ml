@@ -597,13 +597,19 @@ def get_pending_trip_outcomes(limit=50):
         ON o.trip_id = ro.trip_id
         AND o.start_date = ro.start_date
         AND o.stop_id = ro.stop_id
+    LEFT JOIN trip_outcome_attempts a
+        ON a.trip_id = ro.trip_id
+        AND a.start_date = ro.start_date
+        AND a.stop_id = ro.stop_id
     WHERE o.outcome_id IS NULL
         AND ro.start_date IS NOT NULL
         AND ro.scheduled <= NOW() - INTERVAL '5 minutes'
+        AND (a.attempts IS NULL OR a.attempts < 3)
     GROUP BY
         ro.trip_id,
         ro.start_date,
-        ro.stop_id
+        ro.stop_id,
+        a.attempts
     ORDER BY scheduled_departure
     LIMIT %s;
     """
@@ -643,9 +649,9 @@ def create_trip_outcome_attempts_table():
         attempts        INTEGER NOT NULL DEFAULT 1,
         last_error      TEXT,
         last_attempt_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-        PRIMARY KEY (trip_id, start_date, stop_id)    
+        PRIMARY KEY (trip_id, start_date, stop_id)
     )
-"""
+    """
     with get_connection() as conn, conn.cursor() as cur:
         cur.execute(sql)
 
