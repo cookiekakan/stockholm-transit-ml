@@ -634,6 +634,35 @@ def get_pending_trip_outcomes(limit=50):
     return df
 
 
+def create_trip_outcome_attempts_table():
+    sql = """
+    CREATE TABLE IF NOT EXISTS trip_outcome_attempts(
+        trip_id         TEXT NOT NULL,
+        start_date      DATE NOT NULL,
+        stop_id         TEXT NOT NULL,
+        attempts        INTEGER NOT NULL DEFAULT 1,
+        last_error      TEXT,
+        last_attempt_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        PRIMARY KEY (trip_id, start_date, stop_id)    
+    )
+"""
+    with get_connection() as conn, conn.cursor() as cur:
+        cur.execute(sql)
+
+
+def record_failed_trip_outcome(trip_id, start_date, stop_id, error):
+    sql = """
+    INSERT INTO trip_outcome_attempts (trip_id, start_date, stop_id, last_error)
+    VALUES (%s, %s, %s, %s)
+    ON CONFLICT (trip_id, start_date, stop_id) DO UPDATE SET
+        attempts        = trip_outcome_attempts.attempts + 1,
+        last_error      = EXCLUDED.last_error,
+        last_attempt_at = NOW()
+    """
+    with get_connection() as conn, conn.cursor() as cur:
+        cur.execute(sql, (trip_id, start_date, stop_id, error))
+
+
 def get_realtime_observations_for_live_features(
     target_minutes=5.0,
     tolerance_minutes=2.5,
