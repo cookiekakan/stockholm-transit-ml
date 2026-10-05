@@ -101,10 +101,12 @@ def transform_realtime(raw_file):
     df = pd.DataFrame(records)
 
     if df.empty:
-        raise ValueError(
-            "No Line 19 metro departures found "
-            "in Realtime snapshot."
-        )
+        print("No Line 19 metro departures found in Realtime snapshot. Sleeping until next run.")
+        df = pd.DataFrame(columns=[
+            "trip_id", "start_date", "stop_id", "scheduled", "realtime",
+            "delay", "direction", "line", "canceled", "is_realtime",
+            "ingested_at", "source_timestamp", "source"
+        ])
 
     df["scheduled"] = stockholm_to_utc(
         df["scheduled"]
