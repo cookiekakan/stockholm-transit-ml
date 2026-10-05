@@ -41,8 +41,8 @@ def stockholm_to_utc(series):
         timestamps
         .dt.tz_localize(
             STOCKHOLM_TZ,
-            ambiguous="raise",
-            nonexistent="raise",
+            ambiguous="NaT",      # Safe handling of unsure time codes
+            nonexistent="NaT",    # Safe handling of unsure time codes
         )
         .dt.tz_convert("UTC")
     )
