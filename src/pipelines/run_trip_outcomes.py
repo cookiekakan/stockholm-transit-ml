@@ -9,8 +9,10 @@ sys.path.insert(0, str(PROJECT_ROOT))
 
 from src.ingestion.fetch_trip_details import fetch_trip_details
 from src.storage.postgres import (
+    create_trip_outcome_attempts_table,
     get_pending_trip_outcomes,
     insert_trip_outcomes,
+    record_failed_trip_outcome,
 )
 from src.transformation.transform_trip_outcome import (
     transform_trip_outcome,
@@ -18,6 +20,8 @@ from src.transformation.transform_trip_outcome import (
 
 
 def main():
+    create_trip_outcome_attempts_table()
+
     print("Starting trip outcome finalizer.")
 
     pending = get_pending_trip_outcomes(limit=10)
@@ -72,6 +76,10 @@ def main():
             KeyError,
         ) as exc:
             failed += 1
+
+            record_failed_trip_outcome(
+                trip_id, start_date, str(row.stop_id), f"{type(exc).__name__}: {exc}"
+            )
 
             print(
                 f"Failed trip {trip_id}: "
