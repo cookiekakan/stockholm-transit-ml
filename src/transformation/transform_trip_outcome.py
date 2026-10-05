@@ -112,7 +112,7 @@ def transform_trip_outcome(raw_file):
             )
             return None
 
-        final_delay = int((realtime_departure.timestamp() - scheduled_departure.timestamp()))
+        final_delay = int(realtime_departure.timestamp() - scheduled_departure.timestamp())
 
         if final_delay is None:
             print(
