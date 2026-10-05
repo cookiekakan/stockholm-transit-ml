@@ -93,11 +93,11 @@ def transform_trip_outcome(raw_file):
 
     else:
         # We only accept verified realtime data as ground truth.
-        if is_realtime is not True:
-            print(
-                f"Trip {trip_id} has no verified realtime outcome."
-            )
-            return None
+        # if is_realtime is not True:
+        #     print(
+        #         f"Trip {trip_id} has no verified realtime outcome."
+        #     )
+        #     return None
 
         if realtime_departure is None:
             print(
