@@ -195,7 +195,7 @@ Historical and realtime ingestion both have automated data-quality checks. Histo
 
 Prediction scoring is implemented in `monitor_predictions.py`. It matches saved predictions with finalized, non-canceled realtime outcomes from `trip_outcomes` and stores one scored row per trip in `monitor_predictions`.
 
-Daily aggregate metrics are stored in `monitoring_daily_metrics`, including model MAE, naive-baseline MAE, bias, and number of scored trips. When enough scored trips are available, the model is marked `DEGRADED` if its MAE is worse than the naive baseline, causing the monitoring workflow to fail.
+Daily aggregate metrics are stored in `monitoring_daily_metrics`, including model MAE, naive-baseline MAE, bias, and number of scored trips. All metrics are averages per service date. When a day has enough scored trips (n >= 5), the model is marked `DEGRADED` if its daily MAE is worse than the naive baseline's. If the most recent service date is `DEGRADED`, the monitoring workflow fails.
 
 The `/monitoring` dashboard visualizes model quality over time and shows the current status of realtime ingestion, the realtime pipeline, and the KoDa pipeline.
 
