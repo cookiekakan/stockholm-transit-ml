@@ -39,10 +39,13 @@ Predicted delay is displayed compactly as seconds for values below one minute, o
 
 Used for current departures and delays. Repeated realtime snapshots are collected and stored in Neon Postgres as `realtime_observations`.
 
-**Trafiklab Trips API**
+### Live data
 
-Used after a train has passed Rågsved to collect the actual departure outcome. Verified realtime departure delays are stored in `trip_outcomes` and can later be used as ground truth for monitoring and future realtime training data.
+**Trafiklab Realtime API**
 
+Used for current departures and delays. Repeated realtime snapshots are collected and stored in Neon Postgres as `realtime_observations`.
+
+These internal `realtime_observations` are also used after a train has departed to calculate the actual departure outcome. The last known valid observation before departure is finalized into `trip_outcomes` to serve as highly accurate ground truth for monitoring and future training data, completely avoiding reliance on external historical APIs.
 ### Historical data
 
 **Trafiklab KoDa**
@@ -109,12 +112,10 @@ realtime_observations (Neon Postgres)
         +---------------------------+
         |                           |
         v                           v
-live feature builder        pending departed trips
-        |                           |
-        v                           v
-live_features               Trafiklab Trips API
-                                    |
-                                    v
+live feature builder        SQL finalization
+        |                   (run_trip_outcomes.py)
+        v                           |
+live_features                       v
                             trip_outcomes
                             (Neon Postgres)
 ```
@@ -246,7 +247,7 @@ stockholm-transit-ml/
 │   │   ├── fetch_koda.py
 │   │   ├── fetch_koda_static.py
 │   │   ├── fetch_realtime.py
-│   │   ├── fetch_trip_details.py
+│   │   ├── (fetch_trip_details.py)
 │   │   └── inspect_koda.py
 │   ├── pipelines/
 │   │   ├── koda_daily_ingest.py
@@ -268,11 +269,11 @@ stockholm-transit-ml/
 │   │   ├── postgres.py
 │   │   └── prediction_table.py
 │   ├── transformation/
-│   │   ├── build_training_corpus.py
+│   │   ├── (build_training_corpus.py)
 │   │   ├── build_training_dataset.py
 │   │   ├── transform_koda.py
 │   │   ├── transform_realtime.py
-│   │   └── transform_trip_outcome.py
+│   │   └── (transform_trip_outcome.py)
 │   └── stockholm_transit_ml/
 │       └── __init__.py
 ├── tests/
@@ -519,9 +520,9 @@ The complete pipeline first stores the current line 19 observations in `realtime
 
 Because the production collector runs every five minutes, the realtime feature step accepts observations within 2.5–7.5 minutes before scheduled departure and selects the observation closest to the five-minute prediction target for each trip. Trips already represented in `live_features` are excluded.
 
-Finally, the pipeline finds observed trips that have passed their scheduled departure and do not yet have a stored outcome, fetches their trip details from the Trafiklab Trips API, and writes finalized outcomes to `trip_outcomes`.
+Finally, the pipeline finds observed trips that have passed their scheduled departure and do not yet have a stored outcome. Instead of relying on external API fallbacks, `run_trip_outcomes.py` runs a SQL aggregation to extract the last known valid observation from our own `realtime_observations` table and writes these finalized outcomes to `trip_outcomes`.
 
-For non-canceled trips, an outcome is only finalized when Trafiklab reports verified realtime data, a realtime departure exists, and that departure is at least five minutes old. `final_delay` is the reported departure delay at Rågsved. Canceled trips are stored with no meaningful final delay after the same grace period.
+For non-canceled trips, an outcome is finalized by capturing the exact delay recorded just before the vehicle departed Rågsved, creating a highly accurate ground truth. Canceled trips are stored with no meaningful final delay after the grace period.
 
 In production, `docker/realtime-collector.Dockerfile` runs this combined pipeline as a Google Cloud Run Job. Google Cloud Scheduler triggers the job every five minutes. `DATABASE_URL` and `TRAFIKLAB_REALTIME_API_KEY` are supplied through a combined Google Secret Manager secret.
 Each production run writes a heartbeat to `pipeline_runs` containing the run status, runtime, stored-row counts, Git commit, and exact container image. The deployed container is built automatically from `main` and tagged with the Git commit SHA, allowing monitoring runs to be traced back to the deployed code version.
