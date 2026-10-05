@@ -24,7 +24,7 @@ def main():
 
     print("Starting trip outcome finalizer.")
 
-    pending = get_pending_trip_outcomes(limit=10)
+    pending = get_pending_trip_outcomes(limit=3)
 
     if pending.empty:
         print("No pending trip outcomes.")
