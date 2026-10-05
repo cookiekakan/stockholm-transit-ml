@@ -41,8 +41,8 @@ def stockholm_to_utc(series):
         timestamps
         .dt.tz_localize(
             STOCKHOLM_TZ,
-            ambiguous="raise",
-            nonexistent="raise",
+            ambiguous="NaT",      # Safe handling of unsure time codes
+            nonexistent="NaT",    # Safe handling of unsure time codes
         )
         .dt.tz_convert("UTC")
     )
@@ -101,10 +101,12 @@ def transform_realtime(raw_file):
     df = pd.DataFrame(records)
 
     if df.empty:
-        raise ValueError(
-            "No Line 19 metro departures found "
-            "in Realtime snapshot."
-        )
+        print("No Line 19 metro departures found in Realtime snapshot. Sleeping until next run.")
+        df = pd.DataFrame(columns=[
+            "trip_id", "start_date", "stop_id", "scheduled", "realtime",
+            "delay", "direction", "line", "canceled", "is_realtime",
+            "ingested_at", "source_timestamp", "source"
+        ])
 
     df["scheduled"] = stockholm_to_utc(
         df["scheduled"]
