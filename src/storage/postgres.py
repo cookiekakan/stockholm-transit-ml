@@ -972,6 +972,49 @@ def get_latest_live_features(travel_direction_code):
     return live_features
 
 
+def finalize_pending_trip_outcomes(limit=50):
+    sql = """
+    INSERT INTO trip_outcomes (
+        trip_id,
+        start_date,
+        stop_id,
+        scheduled_departure,
+        realtime_departure,
+        final_delay,
+        canceled,
+        is_realtime,
+        source
+    )
+    SELECT DISTINCT ON (ro.trip_id, ro.start_date, ro.stop_id)
+        ro.trip_id,
+        ro.start_date,
+        ro.stop_id,
+        ro.scheduled AS scheduled_departure,
+        ro.realtime AS realtime_departure,
+        ro.delay AS final_delay,
+        ro.canceled,
+        ro.is_realtime,
+        'realtime_observations' AS source
+    FROM realtime_observations ro
+    LEFT JOIN trip_outcomes o
+        ON o.trip_id = ro.trip_id
+        AND o.start_date = ro.start_date
+        AND o.stop_id = ro.stop_id
+    WHERE o.outcome_id IS NULL
+        AND ro.start_date IS NOT NULL
+        AND ro.scheduled <= NOW() - INTERVAL '5 minutes'
+        AND ro.scheduled >= NOW() - INTERVAL '6 hours'
+    ORDER BY ro.trip_id, ro.start_date, ro.stop_id, ro.source_timestamp DESC
+    LIMIT %s
+    RETURNING outcome_id;
+    """
+    with get_connection() as conn, conn.cursor() as cur:
+        cur.execute(sql, (limit,))
+        rows = cur.fetchall()
+        conn.commit()
+    return len(rows)
+
+
 def get_monitoring_daily_metrics(limit=30):
     if limit < 1:
         raise ValueError(
