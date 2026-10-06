@@ -19,4 +19,6 @@ def test_read_health():
         "status": "ok",
         "model_repo": "test-repo",
         "model_revision": "test-revision",
+        "code_version": "unknown",
+
     }

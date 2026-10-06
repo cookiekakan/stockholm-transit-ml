@@ -53,6 +53,7 @@ MODEL_FILENAME = "model.pkl"
 
 model = None
 model_version = MODEL_REVISION
+code_version = os.getenv("RENDER_GIT_COMMIT", "unknown")
 
 
 class PredictRequest(BaseModel):
@@ -140,6 +141,7 @@ def health():
         "status": "ok",
         "model_repo": REPO_ID,
         "model_revision": model_version,
+        "code_version": code_version,
     }
 
 
@@ -208,6 +210,7 @@ def predict(request: PredictRequest):
         features=data,
         predicted_delay=result,
         model_version=model_version,
+        code_version=code_version
     )
 
     return {
@@ -249,6 +252,7 @@ def predict_live(request: LivePredictRequest):
         features=data,
         predicted_delay=result,
         model_version=model_version,
+        code_version=code_version
     )
 
     return {
