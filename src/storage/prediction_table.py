@@ -21,16 +21,23 @@ def create_table():
         is_weekend INTEGER NOT NULL,
         travel_direction_code INTEGER NOT NULL,
         predicted_delay DOUBLE PRECISION NOT NULL,
-        service_date DATE
+        service_date DATE,
+        code_version TEXT
         )
+    """
+
+    alter_sql = """
+    ALTER TABLE saved_predictions
+    ADD COLUMN IF NOT EXISTS code_version TEXT
     """
 
     with get_connection() as conn, conn.cursor() as cur:
         cur.execute(sql)
+        cur.execute(alter_sql)
     print('Prediction table is ready')
 
 
-def insert_prediction(trip_id, features, predicted_delay, model_version):
+def insert_prediction(trip_id, features, predicted_delay, model_version, code_version='unknown'):
     sql = """
     INSERT INTO saved_predictions (
         model_version,
@@ -42,9 +49,10 @@ def insert_prediction(trip_id, features, predicted_delay, model_version):
         is_weekend,
         travel_direction_code,
         predicted_delay,
-        service_date
+        service_date,
+        code_version
     )
-    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
     """
     values = (
         model_version,
@@ -56,7 +64,8 @@ def insert_prediction(trip_id, features, predicted_delay, model_version):
         features["is_weekend"],
         features["travel_direction_code"],
         predicted_delay,
-        features["service_date"]
+        features["service_date"],
+        code_version
     )
 
     with get_connection() as conn, conn.cursor() as cur:
