@@ -184,11 +184,9 @@ The service loads a pinned model version from Hugging Face Hub and runs behind a
 
 ### D. Traceability
 
-Predictions are logged in Postgres with the model version, model input values, prediction time, trip ID, service date, and predicted delay.
+Predictions are logged in Postgres with the model version, code version, model input values, prediction time, trip ID, service date, and predicted delay.
 
 Production realtime pipeline runs are logged in `pipeline_runs` with the Git commit and exact container image used for the run, together with runtime and pipeline result counts. The Cloud Run container image is tagged with the Git commit SHA during deployment.
-
-Full prediction traceability to the exact feature row and the API git/container version is still in progress.
 
 ### E. Monitoring
 
