@@ -149,7 +149,7 @@ Parquet is used for local Silver and Gold data. Neon Postgres stores historical 
 
 The project is built around six main components.
 
-> **Status (2026-10-02):** Historical ingestion, model training, inference, scheduled realtime collection, live feature generation, scheduled live predictions, realtime ground-truth collection, historical and realtime data-quality monitoring, aggregate model monitoring with degradation alerts and visualization, realtime pipeline health monitoring, Pull Request CI, and versioned Cloud Run CD are implemented. Full prediction traceability to the exact feature row and API git/container version is still in progress.
+> **Status (2026-10-06):** Historical ingestion, model training, inference, scheduled realtime collection, live feature generation, scheduled live predictions, realtime ground-truth collection, historical and realtime data-quality monitoring, aggregate model monitoring with degradation alerts and visualization, realtime pipeline health monitoring, Pull Request CI, versioned Cloud Run CD and full prediction traceability to API git/container version are implemented.
 
 ### A. Feature pipeline
 
@@ -184,11 +184,9 @@ The service loads a pinned model version from Hugging Face Hub and runs behind a
 
 ### D. Traceability
 
-Predictions are logged in Postgres with the model version, model input values, prediction time, trip ID, service date, and predicted delay.
+Predictions are logged in Postgres with the model version, code version, model input values, prediction time, trip ID, service date, and predicted delay.
 
 Production realtime pipeline runs are logged in `pipeline_runs` with the Git commit and exact container image used for the run, together with runtime and pipeline result counts. The Cloud Run container image is tagged with the Git commit SHA during deployment.
-
-Full prediction traceability to the exact feature row and the API git/container version is still in progress.
 
 ### E. Monitoring
 
