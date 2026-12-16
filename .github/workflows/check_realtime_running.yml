@@ -1,9 +1,9 @@
 name: check realtime ingestion
 on:
   workflow_dispatch:
-  schedule:
-    - cron: "15 7 * * *" #ställs i kö 07:15
-      timezone: "Europe/Stockholm"
+  # schedule:
+  #   - cron: "15 7 * * *" #ställs i kö 07:15
+  #     timezone: "Europe/Stockholm"
 jobs:
   check:
     runs-on: ubuntu-latest
