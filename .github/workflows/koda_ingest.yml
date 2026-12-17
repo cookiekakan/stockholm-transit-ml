@@ -1,8 +1,8 @@
 name: koda ingest (daily)
 on:
   workflow_dispatch:
-  schedule:
-    - cron: "30 2 * * *" #ställs i kön på github actions 4.30 lokal tid
+  #schedule:
+    #- cron: "30 2 * * *" #ställs i kön på github actions 4.30 lokal tid
 jobs:
   ingest:
     runs-on: ubuntu-latest

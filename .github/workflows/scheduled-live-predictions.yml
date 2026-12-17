@@ -2,9 +2,9 @@ name: Scheduled live predictions
 
 on:
   workflow_dispatch:
-  schedule:
-    - cron: "15 8-16 * * *"
-      timezone: "Europe/Stockholm"
+  # schedule:
+  #   - cron: "15 8-16 * * *"
+  #     timezone: "Europe/Stockholm"
 
 jobs:
   predict:
